@@ -56,6 +56,17 @@ Le résultat arrive dans le dossier `dist/`. C'est ce fichier-là que ton launch
 - La couverture est faite automatiquement avec les 4 premières pochettes. Tu peux aussi choisir une image en cliquant sur la couverture.
 - Le bouton *Créer une playlist depuis ce top* (page Mes tops) fait une playlist avec ton classement.
 
+**Importer depuis Spotify**
+- La musique de Spotify est protégée et ne peut pas être téléchargée. Ce que tu récupères, c'est **tes données** : playlists, titres likés et historique d'écoute.
+- Sur spotify.com, va dans **Compte → Confidentialité** et demande tes données du compte. Coche aussi « Historique de streaming étendu » si tu veux l'historique depuis la création de ton compte.
+- Spotify t'envoie `my_spotify_data.zip` par e-mail, en général sous quelques jours. L'historique étendu peut prendre plus longtemps.
+- Dans Ednid Music, clique sur **Ajouter des musiques → Depuis Spotify** et choisis le zip. Pas besoin de le dézipper.
+- Ce que tu obtiens :
+  - Tes playlists et une playlist « Titres likés ». Les titres sont reliés à tes fichiers quand tu les as. Les autres sont affichés comme « absents ».
+  - Ton historique ajouté à **Mes tops**. Les titres que tu n'as pas encore en fichier y apparaissent avec un badge *Spotify*.
+- Dès que tu ajoutes le MP3 ou le MP4 d'un titre, il rejoint ses playlists et récupère son historique automatiquement.
+- Tu peux refaire l'import plus tard avec un nouvel export : les playlists sont mises à jour, et seule l'écoute plus récente est ajoutée, sans doublons.
+
 **Partager une playlist**
 - Le bouton **Partager** propose deux choix :
   - *Playlist seule* : un petit fichier `.efplaylist` avec les titres, les pochettes et ton pseudo. Ton ami doit déjà avoir les musiques.
@@ -96,6 +107,7 @@ Si tu déplaces tes musiques, ré-ajoute le dossier. Les morceaux introuvables s
 main.js            processus principal : fenêtres, fichiers, stockage, protocole media://
 preload.js         pont sécurisé entre l'interface et main.js
 src/metadata.js    lecture des tags MP3/MP4 et des pochettes (sans dépendance)
+src/spotify.js     lecture de l'export de données Spotify (zip ou .json)
 renderer/          interface (HTML/CSS/JS sans framework)
 assets/icon.png    icône de la fenêtre
 assets/music/      musiques livrées avec le logiciel

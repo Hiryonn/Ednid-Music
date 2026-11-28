@@ -6,6 +6,7 @@ const fsp = fs.promises;
 const crypto = require('crypto');
 const { Readable } = require('stream');
 const { readMetadata, fromFilename, SUPPORTED_EXT, VIDEO_EXT } = require('./src/metadata');
+const { readSpotifyExport } = require('./src/spotify');
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'media',
@@ -17,7 +18,7 @@ let DATA_DIR;
 let COVERS_DIR;
 const store = {
   library: { tracks: [] },
-  stats: { tracks: {}, daily: {} },
+  stats: { tracks: {}, daily: {}, ghosts: {}, spotifyUntil: 0 },
   playlists: { list: [] },
   settings: { volume: 0.8, pseudo: '' },
 };
@@ -310,6 +311,65 @@ function registerIpc() {
       day[id] = (day[id] || 0) + sec;
     }
     save('stats');
+  });
+
+  /* ---------------------------- Import Spotify ---------------------------- */
+  ipcMain.handle('spotify:pick', async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: 'Choisir ton export Spotify (my_spotify_data.zip)',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Export Spotify', extensions: ['zip', 'json'] }],
+    });
+    if (r.canceled) return null;
+    try { return { data: await readSpotifyExport(r.filePaths) }; } catch (err) { return { error: err.message }; }
+  });
+
+  ipcMain.handle('open:spotifyPrivacy', () => shell.openExternal('https://www.spotify.com/account/privacy/'));
+
+  // Historique importé : ids de la bibliothèque, ou « fantômes » sp:… pour les titres que tu n'as pas en fichier
+  const GHOST_RE = /^sp:[a-f0-9]{16}$/;
+  const validId = id => !!byId(id) || GHOST_RE.test(id);
+  ipcMain.handle('stats:importExternal', (_e, payload) => {
+    const st = store.stats;
+    st.ghosts ||= {};
+    for (const [id, g] of Object.entries(payload.ghosts || {})) {
+      if (GHOST_RE.test(id)) st.ghosts[id] = { title: sanitizeStr(g.title), artist: sanitizeStr(g.artist), album: sanitizeStr(g.album) };
+    }
+    for (const [date, m] of Object.entries(payload.daily || {})) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+      const day = (st.daily[date] ||= {});
+      for (const [id, sec] of Object.entries(m)) {
+        if (!validId(id) || !(sec > 0)) continue;
+        day[id] = (day[id] || 0) + sec;
+        const t = (st.tracks[id] ||= { seconds: 0, plays: 0, lastPlayed: 0 });
+        t.seconds += sec;
+      }
+    }
+    for (const [id, n] of Object.entries(payload.plays || {})) if (validId(id) && st.tracks[id]) st.tracks[id].plays += Math.max(0, n | 0);
+    for (const [id, ts] of Object.entries(payload.last || {})) if (st.tracks[id]) st.tracks[id].lastPlayed = Math.max(st.tracks[id].lastPlayed || 0, +ts || 0);
+    if (Number.isFinite(payload.until)) st.spotifyUntil = Math.max(st.spotifyUntil || 0, payload.until);
+    save('stats');
+    return st;
+  });
+
+  // Un titre « fantôme » vient d'arriver dans la bibliothèque : on lui transfère son historique
+  ipcMain.handle('stats:merge', (_e, pairs) => {
+    const st = store.stats;
+    for (const { from, to } of pairs || []) {
+      if (!GHOST_RE.test(from) || !byId(to)) continue;
+      const a = st.tracks[from];
+      if (a) {
+        const b = (st.tracks[to] ||= { seconds: 0, plays: 0, lastPlayed: 0 });
+        b.seconds += a.seconds || 0;
+        b.plays += a.plays || 0;
+        b.lastPlayed = Math.max(b.lastPlayed || 0, a.lastPlayed || 0);
+        delete st.tracks[from];
+      }
+      for (const day of Object.values(st.daily)) if (day[from]) { day[to] = (day[to] || 0) + day[from]; delete day[from]; }
+      if (st.ghosts) delete st.ghosts[from];
+    }
+    save('stats');
+    return st;
   });
 
   ipcMain.handle('settings:set', (_e, patch) => {

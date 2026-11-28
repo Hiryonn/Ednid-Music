@@ -21,7 +21,6 @@
     "files": ["main.js", "preload.js", "src/**", "renderer/**", "assets/icon.png"],
     "extraResources": [{ "from": "assets/music", "to": "music" }],
     "win": { "target": ["nsis", "portable"], "icon": "build/icon.ico" },
-    "portable": { "artifactName": "Ednid-Music-Portable.exe" },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,

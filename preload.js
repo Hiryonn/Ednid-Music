@@ -25,6 +25,11 @@ contextBridge.exposeInMainWorld('api', {
   addStats: (date, entries) => call('stats:add', date, entries),
   setSettings: patch => call('settings:set', patch),
 
+  pickSpotifyExport: () => call('spotify:pick'),
+  openSpotifyPrivacy: () => call('open:spotifyPrivacy'),
+  importExternalStats: payload => call('stats:importExternal', payload),
+  mergeStats: pairs => call('stats:merge', pairs),
+
   savePlaylists: list => call('playlists:save', list),
   exportPlaylist: (id, withFiles) => call('playlist:export', id, !!withFiles),
   importPlaylist: () => call('playlist:import'),

@@ -76,7 +76,8 @@ function coverHTML(t, cls = '', { editable = true, src } = {}) {
 function splitArtists(str) {
   return String(str || 'Artiste inconnu').split(/\s*(?:,|;|\/|&|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*/i).map(s => s.trim()).filter(Boolean);
 }
-const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+// minuscules, sans accents ni ponctuation — en gardant les caractères japonais, coréens, etc.
+const norm = s => String(s || '').normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 let toastTimer;
 function toast(msg) {
@@ -580,6 +581,7 @@ async function addVia(fn) {
   if (!r) return;
   S.tracks = r.tracks;
   resolveMissing();
+  mergeGhosts();
   const msg = r.added ? `${r.added} morceau${r.added > 1 ? 'x' : ''} ajouté${r.added > 1 ? 's' : ''}` : 'Aucun nouveau morceau';
   toast(r.clips ? `${msg} · ${r.clips} clip${r.clips > 1 ? 's' : ''} associé${r.clips > 1 ? 's' : ''}` : msg);
   render();
@@ -710,7 +712,7 @@ function computeTops(p) {
     }
   }
   const tracks = Object.entries(perTrack)
-    .map(([id, sec]) => ({ t: byId(id), sec }))
+    .map(([id, sec]) => ({ t: byId(id) || ghostTrack(id), sec }))
     .filter(x => x.t && x.sec >= 1)
     .sort((a, b) => b.sec - a.sec);
   const artists = new Map();
@@ -795,7 +797,7 @@ function renderTops() {
     <div id="topList">${topT.map((x, i) => `
       <div class="top-row" data-action="play-top" data-i="${i}">
         <div class="top-rank">${i + 1}</div>
-        <div class="t-cell">${coverHTML(x.t, '', { editable: false })}<div class="t-text"><div class="t-title">${esc(x.t.title)}</div><div class="t-artist">${esc(x.t.artist)}</div></div></div>
+        <div class="t-cell">${coverHTML(x.t, '', { editable: false })}<div class="t-text"><div class="t-title">${esc(x.t.title)}${x.t.ghost ? '<span class="badge sp" title="Écouté sur Spotify, pas encore dans ta bibliothèque">Spotify</span>' : ''}</div><div class="t-artist">${esc(x.t.artist)}</div></div></div>
         <div class="meter"><div style="width:${(x.sec / maxT) * 100}%"></div></div>
         <div class="top-time">${fmtListen(x.sec)}${P === 'all' ? `<div style="font-size:11px;color:var(--faint)">${(S.stats.tracks[x.t.id] || {}).plays || 0} écoute${((S.stats.tracks[x.t.id] || {}).plays || 0) > 1 ? 's' : ''}</div>` : ''}</div>
       </div>`).join('')}</div>
@@ -819,15 +821,48 @@ function savePlaylists() {
   savePlTimer = setTimeout(() => api.savePlaylists(S.playlists), 250);
 }
 
+// Retrouver un titre dans ta bibliothèque malgré les petites différences
+// (« (feat. X) », « - Remastered 2011 », accents, artistes multiples…)
+const cleanTitle = s => norm(String(s || '').replace(/\s*[([].*?[)\]]/g, '').replace(/\s+[-–—]\s+.*$/, ''));
 function localIndex() {
-  const m = new Map();
+  const exact = new Map();
+  const byTitle = new Map();
   for (const t of S.tracks) {
-    m.set(norm(t.title) + '|' + norm(t.artist), t);
-    if (!m.has(norm(t.title) + '|')) m.set(norm(t.title) + '|', t);
+    for (const tt of new Set([norm(t.title), cleanTitle(t.title)])) {
+      for (const a of new Set([norm(t.artist), ...splitArtists(t.artist).map(norm)])) if (!exact.has(tt + '|' + a)) exact.set(tt + '|' + a, t);
+      if (!byTitle.has(tt)) byTitle.set(tt, []);
+      byTitle.get(tt).push(t);
+    }
   }
-  return m;
+  return { exact, byTitle };
 }
-const findLocal = (idx, it) => idx.get(norm(it.title) + '|' + norm(it.artist)) || (!it.artist ? idx.get(norm(it.title) + '|') : null);
+function findLocal(idx, it) {
+  const titles = new Set([norm(it.title), cleanTitle(it.title)]);
+  const artists = new Set([norm(it.artist), ...splitArtists(it.artist).map(norm)]);
+  for (const tt of titles) for (const a of artists) { const hit = idx.exact.get(tt + '|' + a); if (hit) return hit; }
+  if (!it.artist) for (const tt of titles) { const c = idx.byTitle.get(tt); if (c && c.length === 1) return c[0]; }
+  return null;
+}
+function hash64(str) {
+  let h1 = 0x811c9dc5, h2 = 0x01000193;
+  for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619) >>> 0; h2 = Math.imul(h2 ^ c, 2246822519) >>> 0; }
+  return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
+}
+const ghostId = it => 'sp:' + hash64(cleanTitle(it.title) + '|' + norm(splitArtists(it.artist)[0] || ''));
+const ghostTrack = id => { const g = (S.stats.ghosts || {})[id]; return g ? { id, title: g.title, artist: g.artist || 'Artiste inconnu', album: g.album, cover: null, ghost: true } : null; };
+
+// Quand un titre écouté sur Spotify arrive enfin en fichier, son historique le rejoint
+async function mergeGhosts() {
+  const ghosts = S.stats.ghosts || {};
+  if (!Object.keys(ghosts).length || !S.tracks.length) return;
+  const idx = localIndex();
+  const pairs = [];
+  for (const [id, g] of Object.entries(ghosts)) { const l = findLocal(idx, g); if (l) pairs.push({ from: id, to: l.id }); }
+  if (!pairs.length) return;
+  const st = await api.mergeStats(pairs);
+  if (st) S.stats = { tracks: {}, daily: {}, ghosts: {}, ...st };
+  scheduleRefresh();
+}
 
 // Quand tu ajoutes enfin un morceau qui manquait, il rejoint automatiquement sa playlist
 function resolveMissing() {
@@ -1115,6 +1150,100 @@ sideBox.addEventListener('drop', e => {
   renderSidePlaylists();
 });
 
+/* ============================ Import Spotify ============================ */
+function spotifyModal() {
+  const m = modal(`<h3><span class="sp-dot"></span>Importer depuis Spotify</h3>
+    <p class="hero-sub" style="margin:0 0 14px">Spotify ne laisse pas télécharger sa musique (elle est protégée). Par contre, tu peux récupérer
+      <b>tes playlists, tes titres likés et ton historique d'écoute</b>. Ils seront reliés à tes propres fichiers MP3 / MP4.</p>
+    <ol class="steps">
+      <li>Sur Spotify, va dans <b>Compte → Confidentialité</b> et demande tes <b>données du compte</b>. <button class="link-btn" id="spOpen">Ouvrir la page</button><br>
+        <small>Coche aussi « Historique de streaming étendu » si tu veux tout ton historique depuis la création du compte (plus long à recevoir).</small></li>
+      <li>Spotify t'envoie un e-mail avec le fichier <b>my_spotify_data.zip</b> (en général sous quelques jours).</li>
+      <li>Choisis ce zip ci-dessous. Pas besoin de le dézipper.</li>
+    </ol>
+    <div class="checks">
+      <label><input type="checkbox" id="spPl" checked> Playlists et titres likés</label>
+      <label><input type="checkbox" id="spHist" checked> Historique d'écoute → ajouté à <b>Mes tops</b></label>
+    </div>
+    <div class="foot"><button class="btn ghost" data-close>Annuler</button><button class="btn sp" id="spPick"><span class="ico" data-icon="upload"></span>Choisir my_spotify_data.zip…</button></div>`);
+  $('#spOpen', m.el).onclick = () => api.openSpotifyPrivacy();
+  $('#spPick', m.el).onclick = async () => {
+    const opts = { playlists: $('#spPl', m.el).checked, history: $('#spHist', m.el).checked };
+    if (!opts.playlists && !opts.history) return toast('Coche au moins une option');
+    const r = await api.pickSpotifyExport();
+    if (!r) return;
+    if (r.error) return toast('Import impossible : ' + r.error);
+    m.close();
+    await applySpotify(r.data, opts);
+  };
+}
+
+async function applySpotify(data, opts) {
+  const idx = localIndex();
+  const report = [];
+
+  if (opts.playlists) {
+    const lists = [...data.playlists];
+    if (data.liked.length) lists.unshift({ name: 'Titres likés', description: 'Tes titres likés sur Spotify', tracks: data.liked });
+    let total = 0;
+    let found = 0;
+    for (const sp of lists) {
+      const items = [];
+      const missing = [];
+      for (const it of sp.tracks) {
+        total++;
+        const l = findLocal(idx, it);
+        if (l) { found++; if (!items.includes(l.id)) items.push(l.id); } else missing.push({ title: it.title, artist: it.artist, album: it.album, duration: 0, cover: null });
+      }
+      // ré-importer met à jour la playlist existante au lieu d'en créer une deuxième
+      let p = S.playlists.find(x => x.source === 'spotify' && x.name === sp.name);
+      if (!p) { p = { id: uid(), name: sp.name, description: sp.description || 'Importée de Spotify', cover: null, createdAt: Date.now(), source: 'spotify' }; S.playlists.push(p); }
+      p.items = items;
+      p.missing = missing;
+    }
+    savePlaylists();
+    if (lists.length) report.push(`<b>${lists.length}</b> playlist${lists.length > 1 ? 's' : ''} (${total} titres, dont <b>${found}</b> déjà dans ta bibliothèque)`);
+  }
+
+  if (opts.history && data.history.length) {
+    const since = S.stats.spotifyUntil || 0;
+    const daily = {};
+    const plays = {};
+    const last = {};
+    const ghosts = {};
+    let sec = 0;
+    let n = 0;
+    let until = since;
+    for (const e of data.history) {
+      if (e.ts <= since) continue; // déjà importé lors d'un import précédent
+      const l = findLocal(idx, e);
+      const id = l ? l.id : ghostId(e);
+      if (!l) ghosts[id] ||= { title: e.title, artist: e.artist, album: e.album };
+      const k = dateKey(new Date(e.ts));
+      const s = e.ms / 1000;
+      (daily[k] ||= {})[id] = ((daily[k] || {})[id] || 0) + s;
+      if (e.ms >= 30000) plays[id] = (plays[id] || 0) + 1;
+      last[id] = Math.max(last[id] || 0, e.ts);
+      sec += s;
+      n++;
+      until = Math.max(until, e.ts);
+    }
+    if (n) {
+      const st = await api.importExternalStats({ daily, plays, last, ghosts, until });
+      if (st) S.stats = { tracks: {}, daily: {}, ghosts: {}, ...st };
+      report.push(`<b>${fmtHoursBig(sec)} h</b> d'écoute ajoutées à tes tops (${n.toLocaleString('fr-FR')} écoutes)`);
+    } else report.push("Historique déjà importé, rien de nouveau");
+  } else if (opts.history) report.push("Pas d'historique dans ce fichier");
+
+  render();
+  const m = modal(`<h3><span class="sp-dot"></span>Import Spotify terminé</h3>
+    <ul class="report">${report.map(r => `<li>${r}</li>`).join('')}</ul>
+    <p class="hero-sub">Les titres que tu n'as pas encore en fichier apparaissent comme « absents » dans les playlists, et avec un badge Spotify dans tes tops.
+      Dès que tu ajoutes le fichier MP3 / MP4 correspondant, ils sont reliés automatiquement.</p>
+    <div class="foot"><button class="btn ghost" data-close>Fermer</button><button class="btn primary" id="spTops">Voir mes tops</button></div>`);
+  $('#spTops', m.el).onclick = () => { m.close(); S.topsPeriod = 'all'; go('tops'); };
+}
+
 /* ========================= Clics : barre latérale ========================= */
 $('.sidebar').addEventListener('click', e => {
   const it = e.target.closest('.pl-item');
@@ -1123,6 +1252,7 @@ $('.sidebar').addEventListener('click', e => {
   if (!a) return;
   if (a.dataset.action === 'pl-new') createPlaylistFlow();
   else if (a.dataset.action === 'pl-import') importPlaylist();
+  else if (a.dataset.action === 'spotify-import') spotifyModal();
 });
 $('.sidebar').addEventListener('contextmenu', e => {
   const it = e.target.closest('.pl-item');
@@ -1150,7 +1280,12 @@ view.addEventListener('click', e => {
       return playFrom(ids, Math.floor(Math.random() * ids.length));
     }
     case 'period': S.topsPeriod = a.dataset.p; return render();
-    case 'play-top': return playFrom(view._topIds, +a.dataset.i);
+    case 'play-top': {
+      const id = view._topIds[+a.dataset.i];
+      if (!byId(id)) return toast("Ce titre vient de ton historique Spotify : ajoute le fichier pour l'écouter ici");
+      const ids = view._topIds.filter(x => byId(x));
+      return playFrom(ids, ids.indexOf(id));
+    }
     case 'artist': S.query = a.dataset.name; S.sort = 'listened'; return go('library');
     case 'pl-from-top': return playlistFromTop();
     case 'nav-library': return go('library');
@@ -1171,7 +1306,7 @@ view.addEventListener('contextmenu', e => {
   if (!row && !top) return;
   e.preventDefault();
   if (row) trackMenu(byId(row.dataset.id), e.clientX, e.clientY, view._pl ? { playlistId: view._pl, index: +row.dataset.i } : {});
-  else trackMenu(byId(view._topIds[+top.dataset.i]), e.clientX, e.clientY);
+  else if (byId(view._topIds[+top.dataset.i])) trackMenu(byId(view._topIds[+top.dataset.i]), e.clientX, e.clientY);
 });
 
 /* ================================ Clavier ================================ */
@@ -1212,10 +1347,11 @@ function render() {
   hydrateIcons();
   const st = await api.getState();
   S.tracks = st.library.tracks || [];
-  S.stats = { tracks: {}, daily: {}, ...st.stats };
+  S.stats = { tracks: {}, daily: {}, ghosts: {}, ...st.stats };
   S.playlists = (st.playlists && st.playlists.list) || [];
   S.settings = { volume: 0.8, pseudo: '', ...st.settings };
   resolveMissing();
+  mergeGhosts();
   setVolume(S.settings.volume, false);
   render();
   updateNow();
