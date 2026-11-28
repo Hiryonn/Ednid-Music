@@ -1,0 +1,32 @@
+# À mettre dans le dépôt Hiryonn/Ednid-Music.
+# Quand tu pousses un tag v1.0.0, v1.0.1… GitHub construit Ednid Music
+# et publie Ednid-Music-Portable.exe dans une Release.
+# Le launcher Ednid Factory le télécharge depuis :
+#   https://github.com/Hiryonn/Ednid-Music/releases/latest/download/Ednid-Music-Portable.exe
+name: Release Ednid Music
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - run: npm install
+
+      - run: npx electron-builder --win portable --x64 --publish never
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Ednid-Music-Portable.exe
