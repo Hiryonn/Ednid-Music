@@ -1,7 +1,7 @@
 {
   "name": "ednid-music",
   "productName": "Ednid Music",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Lecteur de musique local façon Spotify : pochettes, clips, statistiques d'écoute, tops et tierlists partageables.",
   "main": "main.js",
   "author": "Ednid Factory",
