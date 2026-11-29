@@ -23,9 +23,8 @@ Le résultat arrive dans le dossier `dist/`. C'est ce fichier-là que ton launch
 ## Fonctions
 
 **Musique fournie**
-- Le logiciel est livré avec « Shadow is the Light » de THE SIXTH LIE (opening de *A Certain Scientific Accelerator*), en MP3 et avec son clip MP4.
-- Le morceau est ajouté automatiquement au premier lancement. Si tu le retires, il ne revient pas.
-- Pour en livrer d'autres, dépose-les dans `assets/music/` avant de lancer `construire-exe.bat`.
+- Les fichiers déposés dans `assets/music/` sont livrés avec le logiciel et ajoutés à la bibliothèque au premier lancement. Si tu en retires un, il ne revient pas.
+- Ce dossier n'est **pas envoyé sur GitHub** (voir `.gitignore`), car le dépôt est public. Remets-y tes fichiers (par exemple « Shadow is the Light » en MP3 et MP4) avant de construire le logiciel sur ton PC.
 
 **Bibliothèque**
 - Ajout de fichiers ou d'un dossier entier (sous-dossiers compris), ou glisser-déposer dans la fenêtre.
@@ -67,6 +66,22 @@ Le résultat arrive dans le dossier `dist/`. C'est ce fichier-là que ton launch
 - Dès que tu ajoutes le MP3 ou le MP4 d'un titre, il rejoint ses playlists et récupère son historique automatiquement.
 - Tu peux refaire l'import plus tard avec un nouvel export : les playlists sont mises à jour, et seule l'écoute plus récente est ajoutée, sans doublons.
 
+**Serveur de musique (Navidrome)**
+Avec un serveur, tu écoutes ta musique en streaming sans la stocker sur ton PC. PikaPods en propose un tout prêt pour environ 2 € par mois, avec 5 $ offerts à l'inscription.
+
+- *Connexion* : **Ajouter des musiques → Serveur Navidrome**, puis l'adresse de ton serveur, ton identifiant et ton mot de passe. Le mot de passe est chiffré avec le coffre de Windows.
+- *Bibliothèque* : les morceaux du serveur apparaissent avec un badge ☁. Le filtre **Tout / Sur ce PC / Serveur** les sépare. La bibliothèque se resynchronise à chaque lancement, ou avec le bouton **Synchroniser**.
+- *Cache* : un morceau écouté est téléchargé une fois, puis lu depuis le PC (badge ☁ ✓). Le cache a une taille maximale réglable (2 Go par défaut). Au-delà, les morceaux écoutés le moins récemment sont supprimés.
+- *Hors ligne* : clic droit → **Garder hors ligne** sur un morceau ou une playlist. Ces morceaux restent sur le PC (badge ⬇) et ne sont jamais supprimés automatiquement.
+- *Envoyer ta musique* : configure l'accès **SFTP** dans les réglages du serveur (sur PikaPods : réglages du pod → Files). Ensuite :
+  - clic droit sur un morceau → **Envoyer sur le serveur**, ou **Envoyer ma musique locale** pour tout envoyer ;
+  - compression **Opus** en option (96 kbps ≈ 2,5 Mo par morceau), avec les tags conservés et la pochette envoyée dans le dossier de l'album ;
+  - option **Remplacer par la version serveur** : les stats, les playlists et les clips passent sur le morceau du serveur. Tes fichiers d'origine restent sur ton PC, tu peux ensuite les supprimer toi-même pour libérer de la place ;
+  - un `.mp4` avec vidéo n'envoie que son son, et le clip reste sur le PC.
+- *Playlists* : celles du serveur arrivent automatiquement. Clic droit sur une playlist → **Synchroniser avec le serveur** pour l'y envoyer. Les modifications passent dans les deux sens. Si les deux côtés ont changé, c'est Ednid Music qui gagne. Les morceaux qui ne sont que sur ton PC restent dans la playlist locale.
+- *Écoutes* : chaque écoute est aussi signalée au serveur, pour que le nombre d'écoutes soit le même dans tes autres applis.
+- *Supprimer* : clic droit sur un morceau du serveur → **Supprimer du serveur** (par SFTP).
+
 **Partager une playlist**
 - Le bouton **Partager** propose deux choix :
   - *Playlist seule* : un petit fichier `.efplaylist` avec les titres, les pochettes et ton pseudo. Ton ami doit déjà avoir les musiques.
@@ -96,7 +111,8 @@ Les fichiers de musique ne sont jamais copiés ni modifiés : Ednid Music garde 
 | `library.json` | Morceaux, chemins, infos, clips associés |
 | `stats.json` | Temps d'écoute par morceau et par jour |
 | `playlists.json` | Tes playlists |
-| `settings.json` | Volume, pseudo |
+| `settings.json` | Volume, pseudo, connexion au serveur (mots de passe chiffrés) |
+| `../cache/` | Morceaux du serveur gardés sur le PC |
 | `covers/` | Pochettes extraites ou choisies |
 
 Si tu déplaces tes musiques, ré-ajoute le dossier. Les morceaux introuvables sont sautés pendant la lecture.
@@ -108,6 +124,9 @@ main.js            processus principal : fenêtres, fichiers, stockage, protocol
 preload.js         pont sécurisé entre l'interface et main.js
 src/metadata.js    lecture des tags MP3/MP4 et des pochettes (sans dépendance)
 src/spotify.js     lecture de l'export de données Spotify (zip ou .json)
+src/subsonic.js    client de l'API Subsonic (Navidrome)
+src/cache.js       cache des morceaux du serveur (taille max, hors ligne)
+src/uploader.js    envoi SFTP + compression Opus (ffmpeg)
 renderer/          interface (HTML/CSS/JS sans framework)
 assets/icon.png    icône de la fenêtre
 assets/music/      musiques livrées avec le logiciel

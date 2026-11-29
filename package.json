@@ -1,8 +1,8 @@
 {
   "name": "ednid-music",
   "productName": "Ednid Music",
-  "version": "1.0.1",
-  "description": "Lecteur de musique local façon Spotify : pochettes, clips, statistiques d'écoute, tops et tierlists partageables.",
+  "version": "1.1.0",
+  "description": "Lecteur de musique façon Spotify : fichiers locaux ou serveur Navidrome, pochettes, clips, tops d'écoute, playlists partageables et synchronisées, import Spotify.",
   "main": "main.js",
   "author": "Ednid Factory",
   "license": "UNLICENSED",
@@ -17,18 +17,73 @@
   "build": {
     "appId": "com.ednidfactory.music",
     "productName": "Ednid Music",
-    "directories": { "buildResources": "build", "output": "dist" },
-    "files": ["main.js", "preload.js", "src/**", "renderer/**", "assets/icon.png"],
-    "extraResources": [{ "from": "assets/music", "to": "music" }],
-    "win": { "target": ["nsis", "portable"], "icon": "build/icon.ico" },
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**",
+      "renderer/**",
+      "assets/icon.png"
+    ],
+    "extraResources": [
+      {
+        "from": "assets/music",
+        "to": "music"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "${productName}-${version}-win-${arch}.${ext}"
+    },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
-      "shortcutName": "Ednid Music"
+      "shortcutName": "Ednid Music",
+      "artifactName": "${productName}-Setup-${version}.${ext}"
     },
-    "mac": { "target": "dmg", "icon": "build/icon.png" },
-    "linux": { "target": "AppImage", "icon": "build/icon.png" }
+    "mac": {
+      "target": "dmg",
+      "icon": "build/icon.png"
+    },
+    "linux": {
+      "target": "AppImage",
+      "icon": "build/icon.png"
+    },
+    "portable": {
+      "artifactName": "${productName}-Portable-${version}.${ext}"
+    },
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**"
+    ],
+    "npmRebuild": false
+  },
+  "dependencies": {
+    "ffmpeg-static": "^5.2.0",
+    "ssh2": "^1.16.0"
   }
 }

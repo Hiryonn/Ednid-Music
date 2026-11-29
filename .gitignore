@@ -1,0 +1,6 @@
+# Musique : jamais sur GitHub (dépôt public, droits d'auteur)
+assets/music/*
+!assets/music/LISEZ-MOI.txt
+
+# Construction
+dist/

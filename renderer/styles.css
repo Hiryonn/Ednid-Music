@@ -200,6 +200,30 @@ input, select { font: inherit; color: var(--text); }
 .checks input { accent-color: #1ed760; width: 16px; height: 16px; }
 .report { margin: 0 0 14px; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 
+/* ------------------------------- Serveur ------------------------------- */
+.badge.cloud { background: rgba(96,165,250,.14); color: #93c5fd; }
+.badge.cloud.ok { background: rgba(74,222,128,.14); color: #86efac; }
+.badge.cloud.off { background: rgba(74,222,128,.22); color: #bbf7d0; }
+.sync-tag { color: #93c5fd; }
+.srv-status { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 12px; }
+.dot-ok { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); flex: none; }
+.srv-actions { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+.srv-section { padding: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 12px; }
+.srv-title { font-weight: 700; margin-bottom: 10px; cursor: default; }
+.srv-title small { color: var(--muted); font-weight: 500; }
+details.srv-section summary { cursor: pointer; margin-bottom: 0; }
+details.srv-section[open] summary { margin-bottom: 12px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.field input[type=password] { height: 40px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; outline: 0; color: var(--text); }
+.field input[type=password]:focus { border-color: var(--accent); }
+.srv-section .field input[type=text], .srv-section .field input[type=password] { background: var(--panel-2); }
+.check-line { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 14px; cursor: pointer; }
+.check-line span { display: flex; align-items: center; font-weight: 600; }
+.check-line input { accent-color: var(--accent); margin: 0 10px 0 0; width: 16px; height: 16px; flex: none; }
+.check-line small { line-height: 1.4; }
+.check-line small { color: var(--muted); padding-left: 26px; }
+.modal h3 .ico { width: 20px; height: 20px; vertical-align: -3px; color: var(--accent); }
+
 /* ------------------------------ Clip view ------------------------------ */
 .clip-view { position: absolute; inset: 0; z-index: 10; background: #000; display: flex; flex-direction: column; }
 .clip-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; background: linear-gradient(180deg, rgba(0,0,0,.8), transparent); position: absolute; top: 0; left: 0; right: 0; z-index: 2; opacity: 0; transition: opacity .25s; }

@@ -30,6 +30,28 @@ contextBridge.exposeInMainWorld('api', {
   importExternalStats: payload => call('stats:importExternal', payload),
   mergeStats: pairs => call('stats:merge', pairs),
 
+  // Serveur Navidrome
+  serverInfo: () => call('server:get'),
+  saveServer: cfg => call('server:save', cfg),
+  testSftp: cfg => call('server:testSftp', cfg),
+  disconnectServer: removeTracks => call('server:disconnect', !!removeTracks),
+  syncServer: () => call('server:sync'),
+  scrobble: songId => call('server:scrobble', songId),
+  uploadTracks: (ids, opts) => call('server:upload', ids, opts),
+  deleteServerTracks: ids => call('server:deleteTracks', ids),
+  syncPlaylists: list => call('playlists:syncRemote', list),
+  deleteRemotePlaylist: id => call('playlists:deleteRemote', id),
+  cacheStatus: () => call('cache:status'),
+  cacheSetMax: gb => call('cache:setMax', gb),
+  cacheClear: () => call('cache:clear'),
+  cacheRemove: ids => call('cache:remove', ids),
+  cachePin: ids => call('cache:pin', ids),
+  cacheUnpin: ids => call('cache:unpin', ids),
+  on: (channel, cb) => {
+    if (!['server:progress', 'cache:changed', 'cache:progress', 'upload:progress'].includes(channel)) return;
+    ipcRenderer.on(channel, (_e, data) => cb(data));
+  },
+
   savePlaylists: list => call('playlists:save', list),
   exportPlaylist: (id, withFiles) => call('playlist:export', id, !!withFiles),
   importPlaylist: () => call('playlist:import'),

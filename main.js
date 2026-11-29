@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, protocol, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol, nativeImage, shell, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -7,6 +7,9 @@ const crypto = require('crypto');
 const { Readable } = require('stream');
 const { readMetadata, fromFilename, SUPPORTED_EXT, VIDEO_EXT } = require('./src/metadata');
 const { readSpotifyExport } = require('./src/spotify');
+const { Subsonic } = require('./src/subsonic');
+const { AudioCache } = require('./src/cache');
+const uploader = require('./src/uploader');
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'media',
@@ -20,7 +23,7 @@ const store = {
   library: { tracks: [] },
   stats: { tracks: {}, daily: {}, ghosts: {}, spotifyUntil: 0 },
   playlists: { list: [] },
-  settings: { volume: 0.8, pseudo: '' },
+  settings: { volume: 0.8, pseudo: '', server: null, cacheMaxGB: 2 },
 };
 const FILES = { library: 'library.json', stats: 'stats.json', playlists: 'playlists.json', settings: 'settings.json' };
 
@@ -58,14 +61,21 @@ const MIME = {
 function isAllowed(p) {
   const n = path.resolve(p);
   if (n.startsWith(path.resolve(COVERS_DIR) + path.sep)) return true;
-  return tracks().some(t => path.resolve(t.path) === n || (t.clipPath && path.resolve(t.clipPath) === n));
+  return tracks().some(t => (t.path && path.resolve(t.path) === n) || (t.clipPath && path.resolve(t.clipPath) === n));
 }
 
 function registerMediaProtocol() {
   protocol.handle('media', async req => {
     const u = new URL(req.url);
+    if (u.host === 'nd') return handleServerMedia(u, req);
     const p = decodeURIComponent(u.pathname.slice(1));
     if (!isAllowed(p)) return new Response('Forbidden', { status: 403 });
+    return serveFile(p, req);
+  });
+}
+
+// Sert un fichier local avec prise en charge du « Range » (avance rapide dans la musique)
+async function serveFile(p, req) {
     let st;
     try { st = await fsp.stat(p); } catch { return new Response('Not found', { status: 404 }); }
     const size = st.size;
@@ -89,7 +99,149 @@ function registerMediaProtocol() {
       });
     }
     return new Response(Readable.toWeb(fs.createReadStream(p)), { status: 200, headers: { ...headers, 'Content-Length': String(size) } });
-  });
+}
+
+/* ------------------------------ Serveur Navidrome ------------------------------ */
+let CACHE;
+let clientCache = null;
+
+// Mots de passe chiffrés avec le coffre de Windows (DPAPI) quand c'est disponible
+function seal(str) {
+  if (!str) return '';
+  if (safeStorage.isEncryptionAvailable()) return 'enc:' + safeStorage.encryptString(str).toString('base64');
+  return 'plain:' + Buffer.from(str, 'utf8').toString('base64');
+}
+function unseal(v) {
+  if (!v) return '';
+  try {
+    if (v.startsWith('enc:')) return safeStorage.decryptString(Buffer.from(v.slice(4), 'base64'));
+    if (v.startsWith('plain:')) return Buffer.from(v.slice(6), 'base64').toString('utf8');
+  } catch { /* coffre indisponible */ }
+  return '';
+}
+
+function client() {
+  const s = store.settings.server;
+  if (!s || !s.url || !s.user) return null;
+  const key = `${s.url}|${s.user}|${s.password}`;
+  if (!clientCache || clientCache.key !== key) clientCache = { key, c: new Subsonic({ url: s.url, user: s.user, password: unseal(s.password) }) };
+  return clientCache.c;
+}
+
+const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
+const safeFile = id => String(id).replace(/[^\w.-]/g, '_').slice(0, 120);
+const withTimeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
+
+async function handleServerMedia(u, req) {
+  const [, kind, raw] = u.pathname.split('/');
+  const id = decodeURIComponent(raw || '');
+  const c = client();
+  if (!c || !id) return new Response('Serveur non configuré', { status: 503 });
+  try {
+    if (kind === 'cover') {
+      const f = path.join(COVERS_DIR, `nd-${safeFile(id)}.jpg`);
+      if (fs.existsSync(f)) return serveFile(f, req);
+      const r = await fetch(c.coverUrl(id, 400), { signal: AbortSignal.timeout(20000) });
+      if (!r.ok) return new Response('Not found', { status: 404 });
+      const buf = Buffer.from(await r.arrayBuffer());
+      await fsp.writeFile(f, buf);
+      return new Response(buf, { headers: { 'Content-Type': r.headers.get('content-type') || 'image/jpeg', 'Access-Control-Allow-Origin': '*' } });
+    }
+    if (kind === 'stream') {
+      const cached = CACHE.pathFor(id);
+      if (cached) return serveFile(cached, req);
+      const t = tracks().find(x => x.remote && x.remote.id === id);
+      // On télécharge le morceau entier une fois (pour le cache) ; s'il arrive vite, on le lit depuis le disque
+      const job = CACHE.download(id, c.downloadUrl(id), t && t.remote.suffix);
+      job.then(() => send('cache:changed', CACHE.status())).catch(() => {});
+      const file = await withTimeout(job.catch(() => null), 5000);
+      if (file) return serveFile(file, req);
+      // fichier lourd ou connexion lente : lecture directe depuis le serveur pendant le téléchargement
+      const headers = {};
+      const range = req.headers.get('range');
+      if (range) headers.Range = range;
+      const r = await fetch(c.streamUrl(id), { headers });
+      const h = { 'Access-Control-Allow-Origin': '*' };
+      for (const k of ['content-type', 'content-length', 'content-range', 'accept-ranges']) if (r.headers.get(k)) h[k] = r.headers.get(k);
+      return new Response(r.body, { status: r.status, headers: h });
+    }
+  } catch (err) {
+    return new Response(String(err.message || err), { status: 502 });
+  }
+  return new Response('Not found', { status: 404 });
+}
+
+function songToTrack(s, prev) {
+  const o = (prev && prev.overrides) || {};
+  return {
+    id: 'nd:' + s.id,
+    path: null,
+    remote: { id: String(s.id), coverArt: s.coverArt || null, suffix: s.suffix || 'mp3', size: s.size || 0, serverPath: s.path || '' },
+    title: o.title || s.title || 'Sans titre',
+    artist: o.artist || s.artist || s.displayArtist || 'Artiste inconnu',
+    album: o.album || s.album || '',
+    overrides: prev && prev.overrides,
+    duration: s.duration || 0,
+    hasVideo: false,
+    clipPath: (prev && prev.clipPath) || null,
+    cover: prev && prev.coverSource && prev.cover ? prev.cover : null, // pochette choisie dans Ednid Music
+    coverSource: prev && prev.cover ? prev.coverSource : null,
+    coverUrl: s.coverArt ? 'media://nd/cover/' + encodeURIComponent(s.coverArt) : null,
+    addedAt: (prev && prev.addedAt) || Date.parse(s.created) || Date.now(),
+    probed: true,
+  };
+}
+
+async function syncServer() {
+  const c = client();
+  if (!c) throw new Error('aucun serveur configuré');
+  const songs = await c.allSongs(n => send('server:progress', { phase: 'songs', n }));
+  const prev = new Map(tracks().filter(t => t.remote).map(t => [t.remote.id, t]));
+  const remote = songs.map(s => songToTrack(s, prev.get(String(s.id))));
+  const keep = new Set(remote.map(t => t.remote.id));
+  const removed = [...prev.keys()].filter(id => !keep.has(id)).length;
+  store.library.tracks = [...tracks().filter(t => !t.remote), ...remote];
+  store.settings.server.lastSync = Date.now();
+  save('library');
+  save('settings');
+  return { count: remote.length, removed };
+}
+
+// Transfère l'historique d'écoute d'un morceau à un autre (fantôme Spotify → fichier, fichier local → serveur…)
+function mergeStatsInto(from, to) {
+  const st = store.stats;
+  const a = st.tracks[from];
+  if (a) {
+    const b = (st.tracks[to] ||= { seconds: 0, plays: 0, lastPlayed: 0 });
+    b.seconds += a.seconds || 0;
+    b.plays += a.plays || 0;
+    b.lastPlayed = Math.max(b.lastPlayed || 0, a.lastPlayed || 0);
+    delete st.tracks[from];
+  }
+  for (const day of Object.values(st.daily)) if (day[from]) { day[to] = (day[to] || 0) + day[from]; delete day[from]; }
+  if (st.ghosts) delete st.ghosts[from];
+}
+
+function serverInfo() {
+  const s = store.settings.server;
+  const usage = CACHE ? CACHE.usage() : null;
+  return {
+    configured: !!(s && s.url),
+    url: s ? s.url : '',
+    user: s ? s.user : '',
+    hasPassword: !!(s && s.password),
+    lastSync: s ? s.lastSync || 0 : 0,
+    sftp: s && s.sftp ? { host: s.sftp.host, port: s.sftp.port, user: s.sftp.user, remoteDir: s.sftp.remoteDir, hasPassword: !!s.sftp.password } : null,
+    ffmpeg: !!uploader.ffmpegPath(),
+    cacheMaxGB: store.settings.cacheMaxGB,
+    cache: usage,
+  };
+}
+
+function sftpConfig() {
+  const s = store.settings.server;
+  if (!s || !s.sftp || !s.sftp.host) return null;
+  return { host: s.sftp.host, port: s.sftp.port || 22, username: s.sftp.user, password: unseal(s.sftp.password), remoteDir: s.sftp.remoteDir || '/music' };
 }
 
 /* ------------------------------ Bibliothèque ------------------------------ */
@@ -104,7 +256,8 @@ async function walk(dir, out) {
   }
 }
 
-async function writeCover(id, mime, data) {
+async function writeCover(rawId, mime, data) {
+  const id = String(rawId).replace(/[^\w-]/g, '_'); // « nd:123 » → nom de fichier valide sous Windows
   for (const old of await fsp.readdir(COVERS_DIR)) if (old.startsWith(id + '.') || old.startsWith(id + '-')) await fsp.rm(path.join(COVERS_DIR, old), { force: true });
   const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
   // nom unique pour casser le cache d'image du navigateur
@@ -218,7 +371,11 @@ function registerIpc() {
   ipcMain.handle('track:update', (_e, id, patch) => {
     const t = byId(id);
     if (!t) return null;
-    for (const k of ['title', 'artist', 'album']) if (k in patch) t[k] = sanitizeStr(patch[k]) || t[k];
+    for (const k of ['title', 'artist', 'album']) {
+      if (!(k in patch)) continue;
+      t[k] = sanitizeStr(patch[k]) || t[k];
+      if (t.remote) (t.overrides ||= {})[k] = t[k]; // gardé lors des prochaines synchros du serveur
+    }
     for (const k of ['duration']) if (typeof patch[k] === 'number' && Number.isFinite(patch[k])) t[k] = patch[k];
     for (const k of ['hasVideo', 'probed']) if (k in patch) t[k] = !!patch[k];
     save('library');
@@ -236,7 +393,7 @@ function registerIpc() {
     return true;
   });
 
-  ipcMain.handle('track:reveal', (_e, id) => { const t = byId(id); if (t) shell.showItemInFolder(t.path); });
+  ipcMain.handle('track:reveal', (_e, id) => { const t = byId(id); if (t && t.path) shell.showItemInFolder(t.path); });
 
   ipcMain.handle('cover:choose', async (_e, id) => {
     const t = byId(id);
@@ -357,19 +514,254 @@ function registerIpc() {
     const st = store.stats;
     for (const { from, to } of pairs || []) {
       if (!GHOST_RE.test(from) || !byId(to)) continue;
-      const a = st.tracks[from];
-      if (a) {
-        const b = (st.tracks[to] ||= { seconds: 0, plays: 0, lastPlayed: 0 });
-        b.seconds += a.seconds || 0;
-        b.plays += a.plays || 0;
-        b.lastPlayed = Math.max(b.lastPlayed || 0, a.lastPlayed || 0);
-        delete st.tracks[from];
-      }
-      for (const day of Object.values(st.daily)) if (day[from]) { day[to] = (day[to] || 0) + day[from]; delete day[from]; }
-      if (st.ghosts) delete st.ghosts[from];
+      mergeStatsInto(from, to);
     }
     save('stats');
     return st;
+  });
+
+  /* ----------------------------- Serveur Navidrome ----------------------------- */
+  ipcMain.handle('server:get', () => serverInfo());
+
+  ipcMain.handle('server:save', async (_e, cfg) => {
+    const prev = store.settings.server || {};
+    const password = cfg.password ? cfg.password : unseal(prev.password);
+    const test = new Subsonic({ url: cfg.url, user: cfg.user, password });
+    try { await test.ping(); } catch (err) { return { error: err.message }; }
+    const sftpPass = cfg.sftp && cfg.sftp.password ? cfg.sftp.password : prev.sftp ? unseal(prev.sftp.password) : '';
+    store.settings.server = {
+      url: test.base,
+      user: sanitizeStr(cfg.user, 100),
+      password: seal(password),
+      lastSync: prev.url === test.base ? prev.lastSync || 0 : 0,
+      sftp: cfg.sftp && cfg.sftp.host ? {
+        host: sanitizeStr(cfg.sftp.host, 200),
+        port: Number(cfg.sftp.port) || 22,
+        user: sanitizeStr(cfg.sftp.user, 100),
+        password: seal(sftpPass),
+        remoteDir: sanitizeStr(cfg.sftp.remoteDir, 300) || '/music',
+      } : null,
+    };
+    clientCache = null;
+    save('settings');
+    return { info: serverInfo() };
+  });
+
+  ipcMain.handle('server:testSftp', async (_e, cfg) => {
+    const prev = (store.settings.server && store.settings.server.sftp) || {};
+    try {
+      await uploader.testSftp({ host: cfg.host, port: cfg.port, username: cfg.user, password: cfg.password || unseal(prev.password), remoteDir: cfg.remoteDir || '/music' });
+      return { ok: true };
+    } catch (err) { return { error: err.message }; }
+  });
+
+  ipcMain.handle('server:disconnect', (_e, removeTracks) => {
+    store.settings.server = null;
+    clientCache = null;
+    if (removeTracks) store.library.tracks = tracks().filter(t => !t.remote);
+    save('settings');
+    save('library');
+    return { tracks: tracks() };
+  });
+
+  ipcMain.handle('server:sync', async () => {
+    try {
+      const r = await syncServer();
+      return { ...r, tracks: tracks(), info: serverInfo(), cache: CACHE.status() };
+    } catch (err) { return { error: err.message }; }
+  });
+
+  ipcMain.handle('server:scrobble', async (_e, songId) => {
+    const c = client();
+    if (c) await c.scrobble(songId).catch(() => {});
+  });
+
+  ipcMain.handle('cache:status', () => ({ status: CACHE.status(), usage: CACHE.usage() }));
+  ipcMain.handle('cache:setMax', async (_e, gb) => {
+    const v = Math.max(0.25, Math.min(500, Number(gb) || 2));
+    store.settings.cacheMaxGB = v;
+    save('settings');
+    await CACHE.setMax(v * 1024 ** 3);
+    return { status: CACHE.status(), usage: CACHE.usage() };
+  });
+  ipcMain.handle('cache:clear', async () => { await CACHE.clear({ keepPinned: true }); return { status: CACHE.status(), usage: CACHE.usage() }; });
+  ipcMain.handle('cache:remove', async (_e, songIds) => { await CACHE.remove(songIds || []); return { status: CACHE.status(), usage: CACHE.usage() }; });
+  ipcMain.handle('cache:unpin', async (_e, songIds) => { await CACHE.unpin(songIds || []); return { status: CACHE.status(), usage: CACHE.usage() }; });
+
+  // « Garder hors ligne » : téléchargement en tâche de fond, avec progression
+  ipcMain.handle('cache:pin', async (_e, songIds) => {
+    const c = client();
+    if (!c) return { error: 'aucun serveur configuré' };
+    let done = 0;
+    let failed = 0;
+    const ids = (songIds || []).slice(0, 5000);
+    for (const id of ids) {
+      const t = tracks().find(x => x.remote && x.remote.id === id);
+      try { await CACHE.download(id, c.downloadUrl(id), t && t.remote.suffix, { pinned: true }); } catch { failed++; }
+      done++;
+      send('cache:progress', { done, total: ids.length });
+    }
+    send('cache:changed', CACHE.status());
+    return { done, failed, status: CACHE.status(), usage: CACHE.usage() };
+  });
+
+  // Envoi de morceaux locaux sur le serveur
+  ipcMain.handle('server:upload', async (_e, trackIds, opts = {}) => {
+    const cfg = sftpConfig();
+    const c = client();
+    if (!cfg || !c) return { error: "configure d'abord l'accès SFTP dans les réglages du serveur" };
+    const ffmpeg = !!uploader.ffmpegPath();
+    const compress = ffmpeg && [96, 128, 160].includes(opts.compress) ? opts.compress : false;
+    const items = [];
+    const skipped = [];
+    for (const id of trackIds || []) {
+      const t = byId(id);
+      if (!t || t.remote || !t.path) continue;
+      // un .mp4 avec vidéo : on n'envoie que le son, ce qui demande la compression
+      if (t.hasVideo && !compress) { skipped.push({ id, error: 'clip vidéo : active la compression Opus pour envoyer seulement le son' }); continue; }
+      items.push({ id, path: t.path, title: t.title, artist: t.artist, album: t.album, cover: t.cover });
+    }
+    let results;
+    try {
+      results = await uploader.uploadTracks(cfg, items, {
+        compress,
+        onProgress: (done, total, it, status) => send('upload:progress', { done, total, title: it.title, status }),
+      });
+    } catch (err) { return { error: err.message }; }
+    results.push(...skipped.map(x => ({ ...x, ok: false })));
+    const sent = results.filter(r => r.ok);
+    if (!sent.length) return { results, pairs: [], tracks: tracks() };
+
+    // Navidrome repère les nouveaux fichiers, puis on met la bibliothèque à jour
+    send('upload:progress', { done: items.length, total: items.length, status: 'scan' });
+    await c.startScan().catch(() => {});
+    const started = Date.now();
+    await new Promise(r => setTimeout(r, 2000));
+    while (Date.now() - started < 120000) {
+      const st = await c.scanStatus().catch(() => ({ scanning: false }));
+      if (!st.scanning) break;
+      await new Promise(r => setTimeout(r, 2000));
+    }
+    await syncServer().catch(() => {});
+
+    // On relie chaque fichier envoyé à sa version serveur
+    const root = cfg.remoteDir.replace(/\/+$/, '');
+    const norm = s => String(s || '').replace(/\\/g, '/').toLowerCase();
+    const pairs = [];
+    for (const r of sent) {
+      const rel = norm(r.remotePath.startsWith(root + '/') ? r.remotePath.slice(root.length + 1) : r.remotePath);
+      const remote = tracks().find(t => t.remote && t.remote.serverPath && (norm(t.remote.serverPath) === rel || rel.endsWith('/' + norm(t.remote.serverPath)) || norm(t.remote.serverPath).endsWith(rel)));
+      if (remote) pairs.push({ from: r.id, to: remote.id, remotePath: r.remotePath });
+      else r.pending = true; // pas encore vu par le serveur : il apparaîtra à la prochaine synchro
+    }
+    if (opts.replace) {
+      for (const { from, to } of pairs) {
+        const local = byId(from);
+        const remote = byId(to);
+        if (!local || !remote) continue;
+        mergeStatsInto(from, to);
+        // le clip reste sur le PC et suit le morceau
+        remote.clipPath = local.hasVideo ? local.path : local.clipPath || null;
+        if (!remote.coverUrl && local.cover) { remote.cover = local.cover; remote.coverSource = 'custom'; }
+        store.library.tracks = tracks().filter(t => t.id !== from);
+      }
+      for (const pl of store.playlists.list) pl.items = (pl.items || []).map(id => (pairs.find(p => p.from === id) || {}).to || id);
+      save('library');
+      save('stats');
+      save('playlists');
+    }
+    return { results, pairs, tracks: tracks(), stats: store.stats, playlists: store.playlists.list };
+  });
+
+  ipcMain.handle('server:deleteTracks', async (_e, trackIds) => {
+    const cfg = sftpConfig();
+    if (!cfg) return { error: "configure d'abord l'accès SFTP dans les réglages du serveur" };
+    const root = cfg.remoteDir.replace(/\/+$/, '');
+    const list = (trackIds || []).map(byId).filter(t => t && t.remote && t.remote.serverPath);
+    try { await uploader.deleteRemote(cfg, list.map(t => `${root}/${t.remote.serverPath.replace(/\\/g, '/')}`)); } catch (err) { return { error: err.message }; }
+    await CACHE.remove(list.map(t => t.remote.id));
+    const c = client();
+    if (c) await c.startScan().catch(() => {});
+    store.library.tracks = tracks().filter(t => !list.includes(t));
+    save('library');
+    return { tracks: tracks(), removed: list.length };
+  });
+
+  /* ------------------------- Synchro des playlists ------------------------- */
+  // Règle simple : la dernière modification gagne ; si les deux côtés ont changé, Ednid Music gagne.
+  ipcMain.handle('playlists:syncRemote', async (_e, list) => {
+    const c = client();
+    if (!c) return { error: 'aucun serveur configuré' };
+    const known = new Set(tracks().filter(t => t.remote).map(t => t.remote.id));
+    const ndIds = p => (p.items || []).filter(id => id.startsWith('nd:')).map(id => id.slice(3)).filter(id => known.has(id));
+    const sig = p => JSON.stringify([p.name, ndIds(p)]);
+    let remote;
+    try { remote = await c.playlists(); } catch (err) { return { error: err.message }; }
+    const byRemote = new Map(remote.map(r => [String(r.id), r]));
+    let pushed = 0;
+    let pulled = 0;
+    let created = 0;
+    try {
+      for (const p of list) {
+        if (!p.remoteId) continue;
+        const r = byRemote.get(String(p.remoteId));
+        byRemote.delete(String(p.remoteId));
+        if (!r) { p.remoteId = null; p.syncRemote = false; continue; } // supprimée sur le serveur
+        const localChanged = sig(p) !== p.syncedSig;
+        const serverChanged = r.changed !== p.syncedChanged;
+        if (localChanged) {
+          if (r.name !== p.name) await c.renamePlaylist(r.id, p.name);
+          await c.savePlaylist({ playlistId: r.id, songIds: ndIds(p) });
+          const fresh = await c.playlist(r.id);
+          p.syncedChanged = fresh.changed;
+          p.syncedSig = sig(p);
+          pushed++;
+        } else if (serverChanged) {
+          const full = await c.playlist(r.id);
+          const localOnly = (p.items || []).filter(id => !id.startsWith('nd:'));
+          p.items = [...(full.entry || []).map(e => 'nd:' + e.id), ...localOnly];
+          p.name = full.name || p.name;
+          p.syncedChanged = full.changed;
+          p.syncedSig = sig(p);
+          pulled++;
+        }
+      }
+      for (const p of list) {
+        if (!p.syncRemote || p.remoteId) continue;
+        let made = await c.savePlaylist({ name: p.name, songIds: ndIds(p) });
+        if (!made || !made.id) made = (await c.playlists()).filter(r => r.name === p.name).sort((a, b) => String(b.created).localeCompare(String(a.created)))[0];
+        if (made) {
+          const fresh = await c.playlist(made.id);
+          p.remoteId = String(made.id);
+          p.syncedChanged = fresh.changed;
+          p.syncedSig = sig(p);
+          created++;
+        }
+      }
+      for (const r of byRemote.values()) {
+        const full = await c.playlist(r.id);
+        const p = {
+          id: crypto.randomUUID(), name: r.name || 'Playlist', description: r.comment || '', cover: null,
+          items: (full.entry || []).map(e => 'nd:' + e.id), missing: [], createdAt: Date.now(),
+          source: 'navidrome', remoteId: String(r.id), syncRemote: true, syncedChanged: full.changed,
+        };
+        p.syncedSig = sig(p);
+        list.push(p);
+        pulled++;
+      }
+    } catch (err) {
+      store.playlists.list = list;
+      save('playlists');
+      return { error: err.message, playlists: list };
+    }
+    store.playlists.list = list;
+    save('playlists');
+    return { playlists: list, pushed, pulled, created };
+  });
+
+  ipcMain.handle('playlists:deleteRemote', async (_e, remoteId) => {
+    const c = client();
+    if (c && remoteId) await c.deletePlaylist(remoteId).catch(() => {});
   });
 
   ipcMain.handle('settings:set', (_e, patch) => {
@@ -547,12 +939,21 @@ async function seedBundledMusic() {
   save('settings');
 }
 
+// Une seule fenêtre à la fois : un deuxième lancement remet simplement la première au premier plan
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.focus();
+});
+
 app.whenReady().then(async () => {
   if (process.platform === 'win32') app.setAppUserModelId('com.ednidfactory.music');
   DATA_DIR = path.join(app.getPath('userData'), 'data');
   COVERS_DIR = path.join(DATA_DIR, 'covers');
   fs.mkdirSync(COVERS_DIR, { recursive: true });
   loadAll();
+  CACHE = new AudioCache(path.join(app.getPath('userData'), 'cache'), (store.settings.cacheMaxGB || 2) * 1024 ** 3);
   await seedBundledMusic().catch(err => console.error('Musiques fournies :', err));
   registerMediaProtocol();
   registerIpc();
@@ -560,5 +961,5 @@ app.whenReady().then(async () => {
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
-app.on('before-quit', flushAll);
+app.on('before-quit', () => { flushAll(); if (CACHE) CACHE.saveNow(); });
 app.on('window-all-closed', () => { flushAll(); if (process.platform !== 'darwin') app.quit(); });

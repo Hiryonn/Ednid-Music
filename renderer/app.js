@@ -19,6 +19,9 @@ const S = {
   clipMode: false, // lecture du fichier clip à la place du .mp3
   topsPeriod: '30',
   plSel: null,
+  source: 'all', // all | local | server
+  server: null, // infos du serveur Navidrome
+  cache: {}, // songId -> cached | pinned | downloading
 };
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -64,8 +67,10 @@ function placeholderStyle(seed) {
   const h = hue(seed);
   return `background-image:linear-gradient(135deg,hsl(${h} 55% 42%),hsl(${(h + 50) % 360} 60% 26%))`;
 }
+const coverUrlOf = t => (t ? (t.cover ? api.fileUrl(t.cover) : t.coverUrl || null) : null);
+const isRemote = t => !!(t && t.remote);
 function coverHTML(t, cls = '', { editable = true, src } = {}) {
-  const url = src || (t && t.cover ? api.fileUrl(t.cover) : null);
+  const url = src || coverUrlOf(t);
   if (url) return `<div class="cover ${cls}" style="background-image:url(&quot;${url}&quot;)"></div>`;
   const seed = (t && (t.album || t.title)) || '?';
   const letter = esc(((t && t.title) || '?').trim().charAt(0).toUpperCase());
@@ -174,9 +179,12 @@ function trackMenu(t, x, y, ctx = {}) {
     ...(!t.hasVideo ? [{ icon: 'link', label: t.clipPath ? 'Changer le clip associé…' : 'Associer un clip vidéo…', run: () => chooseClip(t.id) }] : []),
     ...(t.clipPath ? [{ icon: 'close', label: 'Dissocier le clip', run: async () => replaceTrack(await api.removeClip(t.id)) }] : []),
     { icon: 'edit', label: 'Modifier les infos…', run: () => editInfo(t) },
-    { icon: 'folder', label: 'Afficher dans le dossier', run: () => api.revealTrack(t.id) },
+    ...(t.remote ? [] : [{ icon: 'folder', label: 'Afficher dans le dossier', run: () => api.revealTrack(t.id) }]),
+    ...serverTrackItems(t),
     '-',
-    { icon: 'trash', label: 'Retirer de la bibliothèque', danger: true, run: () => removeTrack(t) },
+    ...(t.remote
+      ? [{ icon: 'trash', label: 'Supprimer du serveur…', danger: true, run: () => deleteFromServer([t.id]) }]
+      : [{ icon: 'trash', label: 'Retirer de la bibliothèque', danger: true, run: () => removeTrack(t) }]),
   ]);
 }
 
@@ -275,8 +283,11 @@ function playNext(id) {
   toast('Ajouté à la suite');
 }
 
-function sourceFor(t) {
-  return S.clipMode && t.clipPath && !t.hasVideo ? t.clipPath : t.path;
+// Adresse à lire : le clip, le fichier local, ou le serveur (servi depuis le cache quand il y est)
+function mediaUrl(t) {
+  if (S.clipMode && t.clipPath && !t.hasVideo) return api.fileUrl(t.clipPath);
+  if (t.remote) return 'media://nd/stream/' + encodeURIComponent(t.remote.id);
+  return api.fileUrl(t.path);
 }
 
 function loadCurrent(autoplay) {
@@ -287,7 +298,7 @@ function loadCurrent(autoplay) {
   if (!t) { player.removeAttribute('src'); updateNow(); return; }
   if (S.clipOpen && !(t.hasVideo || t.clipPath)) closeClip(true);
   else if (S.clipOpen) S.clipMode = !!(t.clipPath && !t.hasVideo);
-  player.src = api.fileUrl(sourceFor(t));
+  player.src = mediaUrl(t);
   if (autoplay) player.play().catch(() => {});
   updateNow();
 }
@@ -295,7 +306,7 @@ function loadCurrent(autoplay) {
 function switchSource() {
   const t = cur();
   if (!t) return;
-  const want = api.fileUrl(sourceFor(t));
+  const want = mediaUrl(t);
   if (player.src === want) return;
   const time = player.currentTime;
   const playing = !player.paused;
@@ -389,7 +400,7 @@ function updateNow() {
   if ('mediaSession' in navigator && t) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: t.title, artist: t.artist, album: t.album || '',
-      artwork: t.cover ? [{ src: api.fileUrl(t.cover), sizes: '512x512' }] : [],
+      artwork: coverUrlOf(t) ? [{ src: coverUrlOf(t), sizes: '512x512' }] : [],
     });
   }
 }
@@ -501,7 +512,12 @@ function credit(d) {
   // comme Spotify : une écoute compte après 30 s (ou la moitié d'un morceau très court)
   const t = byId(id);
   const need = Math.min(30, ((t && t.duration) || 60) * 0.5);
-  if (!session.counted && session.sec >= need) { session.counted = true; p.plays++; st.plays++; }
+  if (!session.counted && session.sec >= need) {
+    session.counted = true;
+    p.plays++;
+    st.plays++;
+    if (t && t.remote) api.scrobble(t.remote.id); // l'écoute est aussi comptée sur le serveur
+  }
 }
 function flushStats() {
   const entries = Object.values(pending).filter(e => e.seconds > 0 || e.plays > 0);
@@ -561,7 +577,8 @@ function probeOne(t) {
 function updateSideStats() {
   const total = Object.values(S.stats.tracks).reduce((a, s) => a + (s.seconds || 0), 0);
   const clips = S.tracks.filter(t => t.hasVideo || t.clipPath).length;
-  $('#sideStats').innerHTML = `<div class="big">${fmtHoursBig(total)} h</div><div class="lbl">écoutées au total</div>
+  const big = total < 3600 ? fmtListen(total) : `${fmtHoursBig(total)} h`;
+  $('#sideStats').innerHTML = `<div class="big">${big}</div><div class="lbl">écoutées au total</div>
     <div class="lbl" style="margin-top:8px">${S.tracks.length} morceau${S.tracks.length > 1 ? 'x' : ''} · ${clips} clip${clips > 1 ? 's' : ''}</div>`;
 }
 
@@ -610,7 +627,7 @@ window.addEventListener('drop', e => {
 /* ============================== Bibliothèque ============================== */
 function filteredTracks() {
   const q = norm(S.query);
-  let list = S.tracks.filter(t => !q || norm(`${t.title} ${t.artist} ${t.album}`).includes(q));
+  let list = S.tracks.filter(t => (S.source === 'all' || (S.source === 'server') === isRemote(t)) && (!q || norm(`${t.title} ${t.artist} ${t.album}`).includes(q)));
   const sec = id => (S.stats.tracks[id] || {}).seconds || 0;
   const cmp = (a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' });
   switch (S.sort) {
@@ -648,6 +665,9 @@ function renderLibrary() {
       <button class="icon-btn" data-action="shuffle-all" title="Lecture aléatoire"><span class="ico" data-icon="shuffle"></span></button>
       <div class="spacer"></div>
       <label class="search"><span class="ico" data-icon="search"></span><input id="libSearch" type="text" placeholder="Titre, artiste, album…" value="${esc(S.query)}"></label>
+      ${S.server && S.server.configured ? `<select class="select" id="libSource">
+        <option value="all">Tout</option><option value="local">Sur ce PC</option><option value="server">Serveur</option>
+      </select>` : ''}
       <select class="select" id="libSort">
         <option value="added">Ajout récent</option><option value="title">Titre</option>
         <option value="artist">Artiste</option><option value="listened">Les plus écoutés</option>
@@ -659,9 +679,22 @@ function renderLibrary() {
     </table>
   </div>`;
   $('#libSort').value = S.sort;
+  if ($('#libSource')) {
+    $('#libSource').value = S.source;
+    $('#libSource').addEventListener('change', e => { S.source = e.target.value; renderLibList(); });
+  }
   $('#libSearch').addEventListener('input', e => { S.query = e.target.value; renderLibList(); });
   $('#libSort').addEventListener('change', e => { S.sort = e.target.value; renderLibList(); });
   renderLibList();
+}
+
+function remoteBadge(t) {
+  if (!t.remote) return '';
+  const st = S.cache[t.remote.id];
+  if (st === 'pinned') return '<span class="badge cloud off" title="Gardé hors ligne sur ce PC">⬇ Hors ligne</span>';
+  if (st === 'cached') return '<span class="badge cloud ok" title="Sur le serveur, déjà en cache sur ce PC">☁ ✓</span>';
+  if (st === 'downloading') return '<span class="badge cloud" title="Téléchargement en cours">☁ …</span>';
+  return '<span class="badge cloud" title="Sur le serveur (streaming)">☁</span>';
 }
 
 function rowHTML(t, i, playing) {
@@ -669,7 +702,7 @@ function rowHTML(t, i, playing) {
     <tr class="row ${playing && playing.id === t.id ? 'playing' : ''}" draggable="true" data-id="${t.id}" data-i="${i}">
       <td class="col-n"><span class="n-idx">${i + 1}</span><button class="n-play" data-action="play-row"><span class="ico" data-icon="play"></span></button></td>
       <td><div class="t-cell">${coverHTML(t)}<div class="t-text">
-        <div class="t-title">${esc(t.title)}${t.hasVideo || t.clipPath ? '<span class="badge">Clip</span>' : ''}</div>
+        <div class="t-title">${esc(t.title)}${t.hasVideo || t.clipPath ? '<span class="badge">Clip</span>' : ''}${remoteBadge(t)}</div>
         <div class="t-artist">${esc(t.artist)}</div></div></div></td>
       <td><div class="t-album">${esc(t.album || '—')}</div></td>
       <td class="col-num">${fmtListen((S.stats.tracks[t.id] || {}).seconds)}</td>
@@ -723,7 +756,7 @@ function computeTops(p) {
       a.sec += sec;
       a.count++;
       // les morceaux sont triés : le premier est le plus écouté ; on préfère un morceau avec pochette pour l'image
-      if (!a.best || (!a.best.cover && t.cover)) a.best = t;
+      if (!a.best || (!coverUrlOf(a.best) && coverUrlOf(t))) a.best = t;
       artists.set(key, a);
     }
   }
@@ -778,7 +811,7 @@ function renderTops() {
     </div>
     ${!tracks.length ? `<div class="empty"><div class="empty-art"><span class="ico" data-icon="chart"></span></div><h2>Pas encore d'écoute sur cette période</h2><p>Lance quelques morceaux, tes tops se rempliront tout seuls.</p></div>` : `
     <div class="kpis">
-      <div class="kpi accent"><div class="v">${fmtHoursBig(total)} h</div><div class="l">d'écoute (${fmtListen(total)})</div></div>
+      <div class="kpi accent"><div class="v">${total < 3600 ? fmtListen(total) : fmtHoursBig(total) + ' h'}</div><div class="l">d'écoute${total >= 3600 ? ` (${fmtListen(total)})` : ''}</div></div>
       <div class="kpi"><div class="v">${tracks.length}</div><div class="l">morceaux différents</div></div>
       <div class="kpi"><div class="v">${artists.length}</div><div class="l">artistes</div></div>
       <div class="kpi"><div class="v">${activeDays}</div><div class="l">jour${activeDays > 1 ? 's' : ''} d'écoute</div></div>
@@ -817,8 +850,10 @@ const selPl = () => S.playlists.find(p => p.id === S.plSel);
 
 let savePlTimer;
 function savePlaylists() {
+  plVersion++;
   clearTimeout(savePlTimer);
   savePlTimer = setTimeout(() => api.savePlaylists(S.playlists), 250);
+  schedulePlaylistSync();
 }
 
 // Retrouver un titre dans ta bibliothèque malgré les petites différences
@@ -892,12 +927,12 @@ function playlistCover(p, cls = 'lg') {
   if (p.cover) return `<div class="cover ${cls}" style="background-image:url(&quot;${p.cover.startsWith('data:') ? p.cover : api.fileUrl(p.cover)}&quot;)"></div>`;
   const covers = [];
   for (const id of p.items) {
-    const t = byId(id);
-    if (t && t.cover && !covers.includes(t.cover)) covers.push(t.cover);
+    const u = coverUrlOf(byId(id));
+    if (u && !covers.includes(u)) covers.push(u);
     if (covers.length === 4) break;
   }
-  if (covers.length >= 4) return `<div class="cover mosaic ${cls}">${covers.map(c => `<i style="background-image:url(&quot;${api.fileUrl(c)}&quot;)"></i>`).join('')}</div>`;
-  if (covers.length) return `<div class="cover ${cls}" style="background-image:url(&quot;${api.fileUrl(covers[0])}&quot;)"></div>`;
+  if (covers.length >= 4) return `<div class="cover mosaic ${cls}">${covers.map(c => `<i style="background-image:url(&quot;${c}&quot;)"></i>`).join('')}</div>`;
+  if (covers.length) return `<div class="cover ${cls}" style="background-image:url(&quot;${covers[0]}&quot;)"></div>`;
   return `<div class="cover ${cls}" style="${placeholderStyle(p.name)}"><span class="ico" data-icon="music"></span></div>`;
 }
 
@@ -922,7 +957,7 @@ function renderPlaylist() {
     <div class="hero">
       <button class="hero-cover" data-action="pl-cover" title="Changer la couverture">${playlistCover(p)}</button>
       <div style="min-width:0">
-        <div class="hero-kicker">Playlist${p.author ? ' · reçue de ' + esc(p.author) : ''}</div>
+        <div class="hero-kicker">Playlist${p.author ? ' · reçue de ' + esc(p.author) : ''}${p.syncRemote ? ' · <span class="sync-tag">☁ synchronisée</span>' : ''}</div>
         <h1 class="pl-title" data-action="pl-edit" title="Modifier">${esc(p.name)}</h1>
         ${p.description ? `<div class="hero-sub">${esc(p.description)}</div>` : ''}
         <div class="hero-sub">${tracks.length} morceau${tracks.length > 1 ? 'x' : ''}${dur ? ' · ' + fmtListen(dur) : ''}${p.missing && p.missing.length ? ` · ${p.missing.length} absent${p.missing.length > 1 ? 's' : ''} de ta bibliothèque` : ''}</div>
@@ -1006,6 +1041,7 @@ async function editPlaylist(p) {
 async function deletePlaylist(p) {
   if (!(await confirmModal(`Supprimer la playlist « ${p.name} » ?`, 'Supprimer'))) return;
   if (p.cover && !p.cover.startsWith('data:')) api.deletePlaylistCover(p.cover);
+  if (p.remoteId && p.syncRemote) api.deleteRemotePlaylist(p.remoteId);
   S.playlists = S.playlists.filter(x => x !== p);
   savePlaylists();
   go('library');
@@ -1027,6 +1063,14 @@ function playlistMenu(p, x, y) {
     { icon: 'image', label: 'Changer la couverture…', run: () => choosePlaylistCover(p) },
     ...(p.cover ? [{ icon: 'trash', label: 'Couverture automatique', run: () => { if (!p.cover.startsWith('data:')) api.deletePlaylistCover(p.cover); p.cover = null; savePlaylists(); render(); } }] : []),
     { icon: 'download', label: 'Partager (exporter)…', run: () => exportPlaylist(p) },
+    ...(serverOn() ? [
+      '-',
+      p.syncRemote
+        ? { icon: 'close', label: 'Ne plus synchroniser avec le serveur', run: () => { p.syncRemote = false; p.remoteId = null; savePlaylists(); toast('Synchro désactivée (la playlist reste sur le serveur)'); } }
+        : { icon: 'sync', label: 'Synchroniser avec le serveur', run: () => { p.syncRemote = true; savePlaylists(); syncPlaylistsNow(); } },
+      { icon: 'download', label: 'Garder hors ligne', run: () => pinTracks(p.items) },
+      ...(p.items.some(id => byId(id) && !isRemote(byId(id))) ? [{ icon: 'upload', label: 'Envoyer les morceaux locaux sur le serveur…', run: () => uploadModal(p.items) }] : []),
+    ] : []),
     '-',
     { icon: 'trash', label: 'Supprimer la playlist', danger: true, run: () => deletePlaylist(p) },
   ]);
@@ -1150,6 +1194,239 @@ sideBox.addEventListener('drop', e => {
   renderSidePlaylists();
 });
 
+/* =========================== Serveur Navidrome =========================== */
+const serverOn = () => !!(S.server && S.server.configured);
+const fmtBytes = b => (b >= 1024 ** 3 ? (b / 1024 ** 3).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' Go' : Math.round((b || 0) / 1024 ** 2) + ' Mo');
+
+function serverTrackItems(t) {
+  if (!serverOn()) return [];
+  if (!t.remote) return [{ icon: 'upload', label: 'Envoyer sur le serveur…', run: () => uploadModal([t.id]) }];
+  const st = S.cache[t.remote.id];
+  return [
+    st === 'pinned'
+      ? { icon: 'close', label: 'Ne plus garder hors ligne', run: () => unpinTracks([t.id]) }
+      : { icon: 'download', label: 'Garder hors ligne', run: () => pinTracks([t.id]) },
+    ...(st === 'cached' || st === 'pinned' ? [{ icon: 'trash', label: 'Retirer du cache', run: async () => { const r = await api.cacheRemove([t.remote.id]); applyCache(r.status); } }] : []),
+  ];
+}
+
+function applyCache(status) {
+  S.cache = status || {};
+  scheduleRefresh();
+}
+
+async function pinTracks(ids) {
+  const songIds = ids.map(byId).filter(isRemote).map(t => t.remote.id);
+  if (!songIds.length) return toast("Aucun morceau du serveur à garder hors ligne");
+  toast(`Téléchargement de ${songIds.length} morceau${songIds.length > 1 ? 'x' : ''} pour l'écoute hors ligne…`);
+  const r = await api.cachePin(songIds);
+  if (r.error) return toast(r.error);
+  applyCache(r.status);
+  toast(r.failed ? `${r.done - r.failed} morceaux hors ligne, ${r.failed} en échec` : 'Disponible hors ligne ✓');
+}
+async function unpinTracks(ids) {
+  const r = await api.cacheUnpin(ids.map(byId).filter(isRemote).map(t => t.remote.id));
+  applyCache(r.status);
+}
+
+async function syncServerNow({ silent = false } = {}) {
+  if (!serverOn()) return;
+  if (!silent) toast('Synchronisation avec le serveur…');
+  const r = await api.syncServer();
+  if (r.error) return toast('Serveur : ' + r.error);
+  S.tracks = r.tracks;
+  S.server = r.info;
+  applyCache(r.cache);
+  resolveMissing();
+  mergeGhosts();
+  await syncPlaylistsNow({ silent: true });
+  render();
+  if (!silent) toast(`${r.count} morceau${r.count > 1 ? 'x' : ''} sur le serveur${r.removed ? ` · ${r.removed} retiré${r.removed > 1 ? 's' : ''}` : ''}`);
+}
+
+/* ---- playlists synchronisées ---- */
+let plSyncTimer;
+let plSyncing = false;
+let plVersion = 0;
+function schedulePlaylistSync() {
+  if (!serverOn() || !S.playlists.some(p => p.syncRemote || p.remoteId)) return;
+  clearTimeout(plSyncTimer);
+  plSyncTimer = setTimeout(() => syncPlaylistsNow({ silent: true }), 3000);
+}
+async function syncPlaylistsNow({ silent = false } = {}) {
+  if (!serverOn() || plSyncing) return;
+  plSyncing = true;
+  const startVersion = plVersion;
+  try {
+    clearTimeout(savePlTimer);
+    await api.savePlaylists(S.playlists);
+    const r = await api.syncPlaylists(JSON.parse(JSON.stringify(S.playlists)));
+    if (r.playlists) {
+      if (plVersion === startVersion) S.playlists = r.playlists;
+      else {
+        // des modifications ont eu lieu pendant la synchro : on ne reprend que les liens avec le serveur
+        for (const rp of r.playlists) {
+          const lp = S.playlists.find(x => x.id === rp.id);
+          if (!lp) S.playlists.push(rp);
+          else Object.assign(lp, { remoteId: rp.remoteId, syncRemote: rp.syncRemote, syncedChanged: rp.syncedChanged });
+        }
+        schedulePlaylistSync();
+      }
+      renderSidePlaylists();
+      if (S.view === 'playlist') render();
+    }
+    if (r.error && !silent) toast('Playlists : ' + r.error);
+    else if (!silent) toast(`Playlists synchronisées${r.pulled ? ` · ${r.pulled} reçue${r.pulled > 1 ? 's' : ''}` : ''}${r.pushed + r.created ? ` · ${r.pushed + r.created} envoyée${r.pushed + r.created > 1 ? 's' : ''}` : ''}`);
+  } finally { plSyncing = false; }
+}
+
+/* ---- réglages du serveur ---- */
+async function serverModal() {
+  S.server = await api.serverInfo();
+  const sv = S.server;
+  const sftp = sv.sftp || {};
+  const nServer = S.tracks.filter(isRemote).length;
+  const c = sv.cache || { bytes: 0, pinnedBytes: 0, count: 0 };
+  const max = sv.cacheMaxGB || 2;
+  const m = modal(`<h3><span class="ico" data-icon="cloud"></span> Serveur de musique (Navidrome)</h3>
+    ${sv.configured ? `
+      <div class="srv-status"><span class="dot-ok"></span><div><b>${esc(sv.url)}</b><div class="hero-sub">${esc(sv.user)} · ${nServer} morceau${nServer > 1 ? 'x' : ''} · synchronisé ${sv.lastSync ? new Date(sv.lastSync).toLocaleString('fr-FR') : 'jamais'}</div></div></div>
+      <div class="srv-actions">
+        <button class="btn primary" id="svSync"><span class="ico" data-icon="sync"></span>Synchroniser</button>
+        <button class="btn" id="svUpload" ${sftp.host ? '' : 'disabled title="Configure l\'accès SFTP plus bas"'}><span class="ico" data-icon="upload"></span>Envoyer ma musique locale…</button>
+      </div>
+      <div class="srv-section"><div class="srv-title">Cache sur ce PC</div>
+        <div class="meter"><div style="width:${Math.min(100, (c.bytes / (max * 1024 ** 3)) * 100)}%"></div></div>
+        <div class="hero-sub" style="margin:6px 0 10px">${fmtBytes(c.bytes)} utilisés sur ${max} Go · ${c.count} morceau${c.count > 1 ? 'x' : ''}${c.pinnedBytes ? ` · dont ${fmtBytes(c.pinnedBytes)} gardés hors ligne` : ''}</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <label class="hero-sub">Taille maximale</label>
+          <select class="select" id="svMax">${[0.5, 1, 2, 5, 10, 20, 50].map(v => `<option value="${v}" ${v === max ? 'selected' : ''}>${v} Go</option>`).join('')}</select>
+          <div class="spacer"></div>
+          <button class="btn ghost" id="svClear">Vider le cache</button>
+        </div>
+      </div>` : `
+      <p class="hero-sub" style="margin-top:0">Connecte ton serveur Navidrome (par exemple un pod <b>PikaPods</b>) pour écouter ta musique en streaming, sans la stocker sur ce PC.</p>`}
+    <details class="srv-section" ${sv.configured ? '' : 'open'}><summary class="srv-title">${sv.configured ? 'Modifier la connexion' : 'Connexion'}</summary>
+      <div class="field"><label>Adresse du serveur</label><input type="text" id="svUrl" value="${esc(sv.url)}" placeholder="https://ton-pod.pikapod.net"></div>
+      <div class="grid2">
+        <div class="field"><label>Identifiant Navidrome</label><input type="text" id="svUser" value="${esc(sv.user)}"></div>
+        <div class="field"><label>Mot de passe</label><input type="password" id="svPass" placeholder="${sv.hasPassword ? '•••••• (inchangé)' : ''}"></div>
+      </div>
+      <div class="srv-title" style="margin-top:6px">Accès SFTP <small>(pour envoyer tes fichiers — sur PikaPods : réglages du pod → Files)</small></div>
+      <div class="grid2">
+        <div class="field"><label>Hôte SFTP</label><input type="text" id="sfHost" value="${esc(sftp.host || '')}" placeholder="ex. eu.pikapod.net"></div>
+        <div class="field"><label>Port</label><input type="text" id="sfPort" value="${esc(sftp.port || 22)}"></div>
+        <div class="field"><label>Utilisateur SFTP</label><input type="text" id="sfUser" value="${esc(sftp.user || '')}"></div>
+        <div class="field"><label>Mot de passe SFTP</label><input type="password" id="sfPass" placeholder="${sftp.hasPassword ? '•••••• (inchangé)' : ''}"></div>
+      </div>
+      <div class="field"><label>Dossier de la musique sur le serveur</label><input type="text" id="sfDir" value="${esc(sftp.remoteDir || '/music')}"></div>
+      <div style="display:flex;gap:8px"><button class="btn ghost" id="sfTest">Tester le SFTP</button><div class="spacer"></div><button class="btn primary" id="svSave">${sv.configured ? 'Enregistrer' : 'Se connecter'}</button></div>
+    </details>
+    <div class="foot" style="justify-content:space-between">
+      ${sv.configured ? '<button class="btn ghost danger" id="svOff">Se déconnecter</button>' : '<span></span>'}
+      <button class="btn ghost" data-close>Fermer</button>
+    </div>`, { wide: true });
+  const val = id => ($('#' + id, m.el) ? $('#' + id, m.el).value.trim() : '');
+  const sftpCfg = () => ({ host: val('sfHost'), port: val('sfPort'), user: val('sfUser'), password: $('#sfPass', m.el).value, remoteDir: val('sfDir') });
+  $('#svSave', m.el).onclick = async () => {
+    if (!val('svUrl') || !val('svUser')) return toast("Indique l'adresse et l'identifiant");
+    $('#svSave', m.el).disabled = true;
+    const r = await api.saveServer({ url: val('svUrl'), user: val('svUser'), password: $('#svPass', m.el).value, sftp: sftpCfg() });
+    $('#svSave', m.el).disabled = false;
+    if (r.error) return toast('Connexion impossible : ' + r.error);
+    S.server = r.info;
+    m.close();
+    toast('Connecté au serveur ✓');
+    await syncServerNow();
+  };
+  $('#sfTest', m.el).onclick = async () => {
+    toast('Test SFTP…');
+    const r = await api.testSftp(sftpCfg());
+    toast(r.ok ? 'SFTP OK ✓' : 'SFTP : ' + r.error);
+  };
+  if (sv.configured) {
+    $('#svSync', m.el).onclick = () => { m.close(); syncServerNow(); };
+    $('#svUpload', m.el).onclick = () => { m.close(); uploadModal(S.tracks.filter(t => !t.remote).map(t => t.id)); };
+    $('#svMax', m.el).onchange = async e => { const r = await api.cacheSetMax(+e.target.value); applyCache(r.status); toast(`Cache limité à ${e.target.value} Go`); };
+    $('#svClear', m.el).onclick = async () => { const r = await api.cacheClear(); applyCache(r.status); m.close(); toast('Cache vidé (les morceaux gardés hors ligne sont conservés)'); };
+    $('#svOff', m.el).onclick = async () => {
+      m.close();
+      const remove = await confirmModal('Se déconnecter et retirer les morceaux du serveur de la bibliothèque ? (tes stats sont conservées)', 'Se déconnecter');
+      if (!remove) return;
+      const r = await api.disconnectServer(true);
+      S.tracks = r.tracks;
+      S.server = await api.serverInfo();
+      render();
+    };
+  }
+}
+
+/* ---- envoi de fichiers ---- */
+function uploadModal(ids) {
+  const list = ids.map(byId).filter(t => t && !t.remote);
+  if (!list.length) return toast('Aucun morceau local à envoyer');
+  const ff = S.server && S.server.ffmpeg;
+  const totalSize = list.length;
+  const m = modal(`<h3><span class="ico" data-icon="upload"></span> Envoyer sur le serveur</h3>
+    <p class="hero-sub" style="margin-top:0"><b>${totalSize}</b> morceau${totalSize > 1 ? 'x' : ''} à envoyer.</p>
+    <div class="field"><label>Compression</label>
+      <select class="select" id="upComp" ${ff ? '' : 'disabled'}>
+        <option value="0">Aucune (fichiers d'origine)</option>
+        <option value="96" ${ff ? 'selected' : ''}>Opus 96 kbps — ~2,5 Mo par morceau, recommandé</option>
+        <option value="128">Opus 128 kbps — ~3,4 Mo par morceau</option>
+        <option value="160">Opus 160 kbps — qualité maximale</option>
+      </select>
+      ${ff ? '' : '<small class="hero-sub">ffmpeg introuvable : relance npm install pour activer la compression.</small>'}
+    </div>
+    <label class="check-line"><span><input type="checkbox" id="upRep" checked> Remplacer les morceaux envoyés par leur version serveur</span>
+      <small>Tes stats, playlists et clips suivent. Les fichiers restent sur ton PC : tu pourras les supprimer pour libérer de la place.</small></label>
+    <div id="upProg" class="hidden"><div class="meter"><div id="upBar" style="width:0%"></div></div><div class="hero-sub" id="upText" style="margin-top:6px"></div></div>
+    <div class="foot"><button class="btn ghost" data-close>Annuler</button><button class="btn primary" id="upGo">Envoyer</button></div>`);
+  $('#upGo', m.el).onclick = async () => {
+    const opts = { compress: +$('#upComp', m.el).value || false, replace: $('#upRep', m.el).checked };
+    $('#upGo', m.el).disabled = true;
+    $('#upProg', m.el).classList.remove('hidden');
+    uploadUi = { bar: $('#upBar', m.el), text: $('#upText', m.el) };
+    const r = await api.uploadTracks(list.map(t => t.id), opts);
+    uploadUi = null;
+    m.close();
+    if (r.error) return toast('Envoi impossible : ' + r.error);
+    S.tracks = r.tracks;
+    if (r.stats) S.stats = { tracks: {}, daily: {}, ghosts: {}, ...r.stats };
+    if (r.playlists) S.playlists = r.playlists;
+    const ok = r.results.filter(x => x.ok).length;
+    const ko = r.results.filter(x => !x.ok);
+    render();
+    const mm = modal(`<h3>Envoi terminé</h3>
+      <ul class="report"><li><b>${ok}</b> morceau${ok > 1 ? 'x' : ''} envoyé${ok > 1 ? 's' : ''}${opts.replace ? `, dont <b>${r.pairs.length}</b> remplacé${r.pairs.length > 1 ? 's' : ''} par leur version serveur` : ''}</li>
+      ${ok > r.pairs.length ? `<li>${ok - r.pairs.length} pas encore visible${ok - r.pairs.length > 1 ? 's' : ''} sur le serveur : ils apparaîtront à la prochaine synchro</li>` : ''}
+      ${ko.length ? `<li>${ko.length} en échec : ${esc(ko[0].error || '')}</li>` : ''}</ul>
+      ${opts.replace && r.pairs.length ? '<p class="hero-sub">Les fichiers d\'origine sont toujours sur ton PC. Tu peux maintenant les supprimer pour libérer de la place.</p>' : ''}
+      <div class="foot"><button class="btn primary" data-close>OK</button></div>`);
+    void mm;
+  };
+}
+let uploadUi = null;
+api.on('upload:progress', d => {
+  if (!uploadUi) return;
+  uploadUi.bar.style.width = (d.total ? (d.done / d.total) * 100 : 0) + '%';
+  uploadUi.text.textContent = d.status === 'scan' ? 'Le serveur analyse les nouveaux fichiers…'
+    : `${d.done}/${d.total} · ${d.status === 'compression' ? 'Compression' : 'Envoi'} : ${d.title || ''}`;
+});
+api.on('cache:changed', status => applyCache(status));
+
+async function deleteFromServer(ids) {
+  const list = ids.map(byId).filter(isRemote);
+  if (!list.length) return;
+  const label = list.length === 1 ? `« ${list[0].title} »` : `${list.length} morceaux`;
+  if (!(await confirmModal(`Supprimer définitivement ${label} du serveur ?`, 'Supprimer'))) return;
+  const r = await api.deleteServerTracks(list.map(t => t.id));
+  if (r.error) return toast(r.error);
+  S.tracks = r.tracks;
+  render();
+  toast(`${r.removed} morceau${r.removed > 1 ? 'x' : ''} supprimé${r.removed > 1 ? 's' : ''} du serveur`);
+}
+
 /* ============================ Import Spotify ============================ */
 function spotifyModal() {
   const m = modal(`<h3><span class="sp-dot"></span>Importer depuis Spotify</h3>
@@ -1253,6 +1530,7 @@ $('.sidebar').addEventListener('click', e => {
   if (a.dataset.action === 'pl-new') createPlaylistFlow();
   else if (a.dataset.action === 'pl-import') importPlaylist();
   else if (a.dataset.action === 'spotify-import') spotifyModal();
+  else if (a.dataset.action === 'server') serverModal();
 });
 $('.sidebar').addEventListener('contextmenu', e => {
   const it = e.target.closest('.pl-item');
@@ -1353,7 +1631,10 @@ function render() {
   resolveMissing();
   mergeGhosts();
   setVolume(S.settings.volume, false);
+  S.server = await api.serverInfo();
+  applyCache((await api.cacheStatus()).status);
   render();
   updateNow();
   queueProbe();
+  if (serverOn()) syncServerNow({ silent: true }); // met à jour la bibliothèque du serveur au démarrage
 })();

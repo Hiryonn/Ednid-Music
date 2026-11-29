@@ -1,0 +1,11 @@
+Musiques livrées avec Ednid Music
+=================================
+
+Les fichiers déposés ici sont ajoutés à la bibliothèque au premier lancement.
+
+Ils ne sont PAS envoyés sur GitHub (voir .gitignore), car le dépôt est public
+et la musique du commerce est protégée par le droit d'auteur.
+
+Avant de construire le logiciel, remets ici par exemple :
+  THE SIXTH LIE - Shadow is the Light.mp3
+  THE SIXTH LIE - Shadow is the Light.mp4
