@@ -10,6 +10,8 @@ const { readSpotifyExport } = require('./src/spotify');
 const { Subsonic } = require('./src/subsonic');
 const { AudioCache } = require('./src/cache');
 const uploader = require('./src/uploader');
+const ednidLink = require('./src/ednid-link'); // compte, thème, présence, « Reprendre » (launcher Ednid Factory)
+let ednid = null;
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'media',
@@ -919,7 +921,7 @@ function createWindow() {
     height: 820,
     minWidth: 980,
     minHeight: 620,
-    backgroundColor: '#0b0b10',
+    backgroundColor: process.env.EDNID_THEME === 'light' ? '#f6f6fa' : '#0b0b10',
     title: 'Ednid Music',
     autoHideMenuBar: true,
     icon: path.join(__dirname, 'assets', 'icon.png'),
@@ -941,10 +943,11 @@ async function seedBundledMusic() {
 
 // Une seule fenêtre à la fois : un deuxième lancement remet simplement la première au premier plan
 if (!app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', () => {
+app.on('second-instance', (_e, argv) => {
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.focus();
+  if (ednid) ednid.handleArgv(argv); // « Reprendre » cliqué dans le launcher alors qu'on est déjà ouvert
 });
 
 app.whenReady().then(async () => {
@@ -957,6 +960,7 @@ app.whenReady().then(async () => {
   await seedBundledMusic().catch(err => console.error('Musiques fournies :', err));
   registerMediaProtocol();
   registerIpc();
+  ednid = ednidLink.bindElectron({ ipcMain, getWindow: () => win, nativeImage });
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });

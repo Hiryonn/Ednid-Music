@@ -287,3 +287,25 @@ details.srv-section[open] summary { margin-bottom: 12px; }
 .toast { position: fixed; bottom: 110px; left: 50%; transform: translateX(-50%) translateY(20px); background: #f1f0f7; color: #111; padding: 10px 18px; border-radius: 8px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 80; max-width: 70vw; }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 @keyframes fade { from { opacity: 0; } }
+
+/* ===== Launcher Ednid Factory : thème clair commun et compte (ednid-ui.js) ===== */
+html[data-theme="light"] {
+  --bg: #f6f6fa;
+  --panel: #ffffff;
+  --panel-2: #eeeef4;
+  --panel-3: #e3e3ec;
+  --line: #d8d8e3;
+  --text: #17161f;
+  --muted: #5c5a6e;
+  --faint: #8a889c;
+  --accent-soft: rgba(143, 107, 255, .14);
+}
+html[data-theme="light"] ::-webkit-scrollbar-thumb { background: #c9c9d6; }
+html[data-theme="light"] .btn:hover { background: #e3e3ec; }
+html[data-theme="light"] .ctx { background: #ffffff; border-color: #d8d8e3; box-shadow: 0 18px 40px rgba(0,0,0,.18); }
+html[data-theme="light"] .toast { background: #17161f; color: #fff; }
+.ednid-account { display: flex; align-items: center; gap: 8px; margin: 10px 8px 0; padding: 6px 8px; border-radius: 8px; background: var(--panel-2); font-size: 12.5px; color: var(--muted); }
+.ednid-account.hidden { display: none; }
+.ednid-avatar { width: 22px; height: 22px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; flex: none; color: #fff; font-weight: 700; font-size: 11px; }
+.ednid-avatar img, .ednid-avatar span { width: 100%; height: 100%; display: grid; place-items: center; object-fit: cover; }
+.ednid-name { color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

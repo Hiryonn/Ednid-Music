@@ -264,6 +264,7 @@ function shuffleArr(a) {
 
 function playFrom(ids, idx) {
   if (!ids.length) return;
+  S.playCtx = S.view === 'playlist' && S.plSel ? S.plSel : null; // pour « Reprendre » dans le launcher
   if (S.shuffle) {
     const first = ids[idx];
     S.unshuffled = ids.slice();
@@ -301,6 +302,7 @@ function loadCurrent(autoplay) {
   player.src = mediaUrl(t);
   if (autoplay) player.play().catch(() => {});
   updateNow();
+  ednidResume(t);
 }
 
 function switchSource() {
@@ -396,6 +398,7 @@ function updateNow() {
   hydrateIcons($('.playerbar'));
   $$('.tracks tr.row').forEach(r => r.classList.toggle('playing', !!t && r.dataset.id === t.id));
   document.title = t ? `${t.title} · ${t.artist} — Ednid Music` : 'Ednid Music';
+  ednidPresence(t, playing);
 
   if ('mediaSession' in navigator && t) {
     navigator.mediaSession.metadata = new MediaMetadata({
@@ -509,6 +512,7 @@ function credit(d) {
   const day = (S.stats.daily[dateKey()] ||= {});
   day[id] = (day[id] || 0) + d;
   session.sec += d;
+  ednidSeconds += d;
   // comme Spotify : une écoute compte après 30 s (ou la moitié d'un morceau très court)
   const t = byId(id);
   const need = Math.min(30, ((t && t.duration) || 60) * 0.5);
@@ -520,6 +524,8 @@ function credit(d) {
   }
 }
 function flushStats() {
+  // temps d'écoute pour les succès Ednid (« 100 h de musique »)
+  if (ednidSeconds >= 1 && window.ednid) { window.ednid.stat('music_seconds', Math.round(ednidSeconds)); ednidSeconds = 0; }
   const entries = Object.values(pending).filter(e => e.seconds > 0 || e.plays > 0);
   pending = {};
   if (entries.length) api.addStats(dateKey(), entries);
@@ -1612,6 +1618,46 @@ document.addEventListener('keydown', e => {
 });
 
 /* ================================ Rendu ================================ */
+/* ===================== Launcher Ednid Factory (ednid-ui.js) ===================== */
+let ednidSeconds = 0;
+let ednidPresenceKey = '';
+// Ce que tes amis voient : « Écoute Shadow is the Light »
+function ednidPresence(t, playing) {
+  if (!window.ednid) return;
+  const key = t && playing ? t.id : '';
+  if (key === ednidPresenceKey) return;
+  ednidPresenceKey = key;
+  if (!key) return window.ednid.presence(null);
+  window.ednid.presence({ details: `Écoute ${t.title}`, state: t.artist || '', startedAt: Date.now() - Math.round((player.currentTime || 0) * 1000) });
+}
+// Carte « Reprendre » sur l'accueil du launcher : la playlist ou le morceau en cours
+function ednidResume(t) {
+  if (!window.ednid || !t) return;
+  const p = S.playCtx && S.playlists.find(x => x.id === S.playCtx);
+  const img = p && p.cover ? p.cover : t.cover;
+  const item = p
+    ? { title: p.name, subtitle: `Playlist · ${t.title}`, resume: `playlist:${p.id}:${t.id}` }
+    : { title: t.title, subtitle: t.artist || '', resume: `track:${t.id}` };
+  if (img && img.startsWith('data:')) item.image = img;
+  else if (img) item.imagePath = img;
+  window.ednid.resume(item);
+}
+// Ouvert par « Reprendre » : on relance la playlist (au bon morceau) ou le morceau
+function ednidOpen(token) {
+  const m = /^(playlist|track):([^:]+)(?::(.+))?$/.exec(token || '');
+  if (!m) return;
+  if (m[1] === 'track') {
+    if (byId(m[2])) playFrom([m[2]], 0);
+    return;
+  }
+  const p = S.playlists.find(x => x.id === m[2]);
+  if (!p) return toast('Cette playlist n’existe plus.');
+  const ids = p.items.filter(id => byId(id));
+  if (!ids.length) return;
+  go('playlist', p.id);
+  playFrom(ids, Math.max(0, ids.indexOf(m[3])));
+}
+
 function render() {
   if (S.view === 'library') renderLibrary();
   else if (S.view === 'tops') renderTops();
@@ -1637,4 +1683,19 @@ function render() {
   updateNow();
   queueProbe();
   if (serverOn()) syncServerNow({ silent: true }); // met à jour la bibliothèque du serveur au démarrage
+  // Launcher Ednid Factory : thème commun, compte (le pseudo des playlists partagées), « Reprendre »
+  if (window.ednid && window.EdnidUI) {
+    EdnidUI.init({
+      accentVars: ['--accent'],
+      softVar: '--accent-soft',
+      accountEl: $('#ednidAccount'),
+      onAccount: async acc => {
+        const name = acc && acc.signedIn && acc.user && (acc.user.displayName || acc.user.username);
+        if (name && !S.settings.pseudo) { S.settings.pseudo = name; await api.setSettings({ pseudo: name }); }
+      },
+    });
+    window.ednid.on('resume-open', ednidOpen);
+    const tok = await window.ednid.takeResume();
+    if (tok) ednidOpen(tok);
+  }
 })();

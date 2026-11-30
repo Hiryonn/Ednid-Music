@@ -88,6 +88,17 @@ Avec un serveur, tu écoutes ta musique en streaming sans la stocker sur ton PC.
   - *Avec les musiques* : un dossier avec le `.efplaylist` et une copie des MP3 et des clips. Zippe-le et envoie-le.
 - Pour **importer**, clique sur la flèche à côté de « Playlists ». Si les musiques sont dans le dossier, elles sont ajoutées à ta bibliothèque. Les morceaux que tu n'as pas restent affichés en « absents ». Dès que tu ajoutes le bon fichier, ils rejoignent la playlist tout seuls.
 
+## Avec le launcher Ednid Factory
+
+Lancé depuis le launcher (code dans `src/ednid-link.js` et `renderer/ednid-ui.js`) :
+- ton compte Ednid s'affiche sous le logo, et ton nom sert de pseudo pour les playlists partagées si tu n'en avais pas choisi ;
+- le thème (sombre ou clair) et la couleur d'accent suivent *Paramètres → Apparence* du launcher, en direct ;
+- tes amis voient « Écoute *titre* » ;
+- la playlist (ou le morceau) en cours apparaît dans « Reprendre » sur l'accueil du launcher : un clic la relance au bon morceau ;
+- le temps d'écoute compte pour les succès Ednid (« 100 h de musique »).
+
+Sans launcher, rien ne change.
+
 ## Raccourcis
 
 | Touche | Action |
