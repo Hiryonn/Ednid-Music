@@ -2,8 +2,6 @@ name: Construire le .exe
 
 on:
   workflow_dispatch:
-  push:
-    tags: ['v*']
 
 jobs:
   windows:
