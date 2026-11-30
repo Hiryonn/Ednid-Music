@@ -154,3 +154,7 @@ C'est un fichier JSON lisible. Les champs `file` et `clip` n'existent que dans u
   ]
 }
 ```
+
+## Publier une nouvelle version
+
+Double-clique sur `publier-logiciel.bat` : il demande le type de version et ce qui change, envoie le tag sur GitHub, attend que le zip soit dans la Release, puis met à jour le catalogue du launcher (version, lien, empreinte SHA-256). Le dossier `ednid-factory` doit être à côté de celui-ci.
