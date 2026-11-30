@@ -1,7 +1,7 @@
 {
   "name": "ednid-music",
   "productName": "Ednid Music",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Lecteur de musique façon Spotify : fichiers locaux ou serveur Navidrome, pochettes, clips, tops d'écoute, playlists partageables et synchronisées, import Spotify.",
   "main": "main.js",
   "author": "Ednid Factory",
