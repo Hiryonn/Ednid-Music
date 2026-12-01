@@ -11,6 +11,10 @@ const { Subsonic } = require('./src/subsonic');
 const { AudioCache } = require('./src/cache');
 const uploader = require('./src/uploader');
 const ednidLink = require('./src/ednid-link'); // compte, thème, présence, « Reprendre » (launcher Ednid Factory)
+
+// Le logiciel s'appelait « Ednid Music » : on garde le même dossier de données
+// pour ne perdre ni la bibliothèque, ni les playlists, ni les réglages après le renommage.
+app.setPath('userData', path.join(app.getPath('appData'), 'Ednid Music'));
 let ednid = null;
 
 protocol.registerSchemesAsPrivileged([{
@@ -186,7 +190,7 @@ function songToTrack(s, prev) {
     duration: s.duration || 0,
     hasVideo: false,
     clipPath: (prev && prev.clipPath) || null,
-    cover: prev && prev.coverSource && prev.cover ? prev.cover : null, // pochette choisie dans Ednid Music
+    cover: prev && prev.coverSource && prev.cover ? prev.cover : null, // pochette choisie dans Spot-On
     coverSource: prev && prev.cover ? prev.coverSource : null,
     coverUrl: s.coverArt ? 'media://nd/cover/' + encodeURIComponent(s.coverArt) : null,
     addedAt: (prev && prev.addedAt) || Date.parse(s.created) || Date.now(),
@@ -690,7 +694,7 @@ function registerIpc() {
   });
 
   /* ------------------------- Synchro des playlists ------------------------- */
-  // Règle simple : la dernière modification gagne ; si les deux côtés ont changé, Ednid Music gagne.
+  // Règle simple : la dernière modification gagne ; si les deux côtés ont changé, Spot-On gagne.
   ipcMain.handle('playlists:syncRemote', async (_e, list) => {
     const c = client();
     if (!c) return { error: 'aucun serveur configuré' };
@@ -816,7 +820,7 @@ function registerIpc() {
       const r = await dialog.showSaveDialog(win, {
         title: 'Exporter la playlist',
         defaultPath: safe(pl.name) + '.efplaylist',
-        filters: [{ name: 'Playlist Ednid Music', extensions: ['efplaylist'] }],
+        filters: [{ name: 'Playlist Spot-On', extensions: ['efplaylist'] }],
       });
       if (r.canceled || !r.filePath) return null;
       await fsp.writeFile(r.filePath, JSON.stringify(payload, null, 1));
@@ -861,7 +865,7 @@ function registerIpc() {
     const r = await dialog.showOpenDialog(win, {
       title: 'Importer une playlist',
       properties: ['openFile', 'multiSelections'],
-      filters: [{ name: 'Playlist Ednid Music', extensions: ['efplaylist', 'json'] }],
+      filters: [{ name: 'Playlist Spot-On', extensions: ['efplaylist', 'json'] }],
     });
     if (r.canceled) return null;
     const imported = [];
@@ -873,7 +877,7 @@ function registerIpc() {
         const raw = await fsp.readFile(f, 'utf8');
         if (raw.length > 80 * 1024 * 1024) throw new Error('fichier trop lourd');
         const d = JSON.parse(raw);
-        if (d.format !== 'ednid-playlist' || !Array.isArray(d.tracks)) throw new Error("ce n'est pas une playlist Ednid Music");
+        if (d.format !== 'ednid-playlist' || !Array.isArray(d.tracks)) throw new Error("ce n'est pas une playlist Spot-On");
         const dir = path.dirname(f);
         const items = d.tracks.slice(0, 5000);
         // musiques livrées avec la playlist (export « avec les musiques ») : on les ajoute à la bibliothèque
@@ -922,7 +926,7 @@ function createWindow() {
     minWidth: 980,
     minHeight: 620,
     backgroundColor: process.env.EDNID_THEME === 'light' ? '#f6f6fa' : '#0b0b10',
-    title: 'Ednid Music',
+    title: 'Spot-On',
     autoHideMenuBar: true,
     icon: path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },

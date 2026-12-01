@@ -3,7 +3,7 @@
 'use strict';
 const crypto = require('crypto');
 
-const CLIENT = 'EdnidMusic';
+const CLIENT = 'SpotOn';
 const API_VERSION = '1.16.1';
 
 class SubsonicError extends Error {

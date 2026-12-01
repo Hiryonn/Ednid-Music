@@ -1,7 +1,7 @@
 {
   "name": "ednid-music",
-  "productName": "Ednid Music",
-  "version": "1.2.0",
+  "productName": "Spot-On",
+  "version": "1.2.1",
   "description": "Lecteur de musique façon Spotify : fichiers locaux ou serveur Navidrome, pochettes, clips, tops d'écoute, playlists partageables et synchronisées, import Spotify.",
   "main": "main.js",
   "author": "Ednid Factory",
@@ -16,7 +16,7 @@
   },
   "build": {
     "appId": "com.ednidfactory.music",
-    "productName": "Ednid Music",
+    "productName": "Spot-On",
     "directories": {
       "buildResources": "build",
       "output": "dist"
@@ -63,7 +63,7 @@
       "allowToChangeInstallationDirectory": true,
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
-      "shortcutName": "Ednid Music",
+      "shortcutName": "Spot-On",
       "artifactName": "${productName}-Setup-${version}.${ext}"
     },
     "mac": {

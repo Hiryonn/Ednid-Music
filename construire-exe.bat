@@ -1,5 +1,5 @@
 @echo off
-title Ednid Music - construction du .exe
+title Spot-On - construction du .exe
 cd /d "%~dp0"
 where npm >nul 2>nul || (echo Node.js est introuvable. Telecharge-le sur https://nodejs.org puis relance ce fichier. & pause & exit /b 1)
 echo Installation des dependances...

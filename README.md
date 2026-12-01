@@ -1,6 +1,8 @@
-# Ednid Music
+# Spot-On
 
-Ednid Music est un lecteur de musique local façon Spotify, fait pour la suite Ednid Factory.
+*(anciennement Ednid Music)*
+
+Spot-On est un lecteur de musique local façon Spotify, fait pour la suite Ednid Factory.
 
 ## Lancer le logiciel
 
@@ -59,7 +61,7 @@ Le résultat arrive dans le dossier `dist/`. C'est ce fichier-là que ton launch
 - La musique de Spotify est protégée et ne peut pas être téléchargée. Ce que tu récupères, c'est **tes données** : playlists, titres likés et historique d'écoute.
 - Sur spotify.com, va dans **Compte → Confidentialité** et demande tes données du compte. Coche aussi « Historique de streaming étendu » si tu veux l'historique depuis la création de ton compte.
 - Spotify t'envoie `my_spotify_data.zip` par e-mail, en général sous quelques jours. L'historique étendu peut prendre plus longtemps.
-- Dans Ednid Music, clique sur **Ajouter des musiques → Depuis Spotify** et choisis le zip. Pas besoin de le dézipper.
+- Dans Spot-On, clique sur **Ajouter des musiques → Depuis Spotify** et choisis le zip. Pas besoin de le dézipper.
 - Ce que tu obtiens :
   - Tes playlists et une playlist « Titres likés ». Les titres sont reliés à tes fichiers quand tu les as. Les autres sont affichés comme « absents ».
   - Ton historique ajouté à **Mes tops**. Les titres que tu n'as pas encore en fichier y apparaissent avec un badge *Spotify*.
@@ -78,7 +80,7 @@ Avec un serveur, tu écoutes ta musique en streaming sans la stocker sur ton PC.
   - compression **Opus** en option (96 kbps ≈ 2,5 Mo par morceau), avec les tags conservés et la pochette envoyée dans le dossier de l'album ;
   - option **Remplacer par la version serveur** : les stats, les playlists et les clips passent sur le morceau du serveur. Tes fichiers d'origine restent sur ton PC, tu peux ensuite les supprimer toi-même pour libérer de la place ;
   - un `.mp4` avec vidéo n'envoie que son son, et le clip reste sur le PC.
-- *Playlists* : celles du serveur arrivent automatiquement. Clic droit sur une playlist → **Synchroniser avec le serveur** pour l'y envoyer. Les modifications passent dans les deux sens. Si les deux côtés ont changé, c'est Ednid Music qui gagne. Les morceaux qui ne sont que sur ton PC restent dans la playlist locale.
+- *Playlists* : celles du serveur arrivent automatiquement. Clic droit sur une playlist → **Synchroniser avec le serveur** pour l'y envoyer. Les modifications passent dans les deux sens. Si les deux côtés ont changé, c'est Spot-On qui gagne. Les morceaux qui ne sont que sur ton PC restent dans la playlist locale.
 - *Écoutes* : chaque écoute est aussi signalée au serveur, pour que le nombre d'écoutes soit le même dans tes autres applis.
 - *Supprimer* : clic droit sur un morceau du serveur → **Supprimer du serveur** (par SFTP).
 
@@ -111,7 +113,7 @@ Sans launcher, rien ne change.
 
 ## Où sont stockées les données
 
-Les fichiers de musique ne sont jamais copiés ni modifiés : Ednid Music garde seulement leur chemin. Les données sont dans le dossier utilisateur de l'application, sous-dossier `data/` :
+Les fichiers de musique ne sont jamais copiés ni modifiés : Spot-On garde seulement leur chemin. Les données sont dans le dossier utilisateur de l'application, sous-dossier `data/` :
 
 - Windows : `%APPDATA%\Ednid Music\data\`
 - macOS : `~/Library/Application Support/Ednid Music/data/`

@@ -397,7 +397,7 @@ function updateNow() {
   if (S.clipOpen && t) $('#clipTitle').textContent = `${t.title} — ${t.artist}`;
   hydrateIcons($('.playerbar'));
   $$('.tracks tr.row').forEach(r => r.classList.toggle('playing', !!t && r.dataset.id === t.id));
-  document.title = t ? `${t.title} · ${t.artist} — Ednid Music` : 'Ednid Music';
+  document.title = t ? `${t.title} · ${t.artist} — Spot-On` : 'Spot-On';
   ednidPresence(t, playing);
 
   if ('mediaSession' in navigator && t) {
