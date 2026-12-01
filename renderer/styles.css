@@ -309,3 +309,15 @@ html[data-theme="light"] .toast { background: #17161f; color: #fff; }
 .ednid-avatar { width: 22px; height: 22px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; flex: none; color: #fff; font-weight: 700; font-size: 11px; }
 .ednid-avatar img, .ednid-avatar span { width: 100%; height: 100%; display: grid; place-items: center; object-fit: cover; }
 .ednid-name { color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Écouter ensemble (listen.js) */
+.playerbar { position: relative; }
+.listen-badge { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 12px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0,0,0,.35); z-index: 30; white-space: nowrap; max-width: min(640px, 92vw); }
+.listen-badge.hidden { display: none; }
+.listen-badge .ico { color: var(--accent); flex: none; }
+.listen-badge .lb-text { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
+.listen-badge .lb-text b { font-size: 13px; }
+.listen-badge .lb-text small { font-size: 11.5px; opacity: .7; overflow: hidden; text-overflow: ellipsis; }
+.listen-badge.following { border-color: var(--accent); }
+.listen-badge .lb-btn { border: 0; border-radius: 999px; padding: 5px 11px; font: inherit; font-size: 12px; cursor: pointer; background: rgba(255,255,255,.09); color: inherit; }
+.listen-badge .lb-btn:hover { background: rgba(255,255,255,.16); }

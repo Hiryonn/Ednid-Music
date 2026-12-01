@@ -96,6 +96,7 @@ Lancé depuis le launcher (code dans `src/ednid-link.js` et `renderer/ednid-ui.j
 - ton compte Ednid s'affiche sous le logo, et ton nom sert de pseudo pour les playlists partagées si tu n'en avais pas choisi ;
 - le thème (sombre ou clair) et la couleur d'accent suivent *Paramètres → Apparence* du launcher, en direct ;
 - tes amis voient « Écoute *titre* » ;
+- **Écouter ensemble** : tes amis ont un bouton « Écouter avec » (carte de profil Midcord, launcher). Leur Spot-On s'ouvre et suit ta lecture : même morceau, pris dans **leur** bibliothèque (le titre et l'artiste suffisent, « feat. » et « Remastered » compris), même moment, pause et reprise en même temps. Un bandeau au-dessus du lecteur dit qui écoute avec toi. Si l'ami n'a pas le morceau, Spot-On le lui dit et attend le suivant. S'il change de morceau lui-même, il arrête de suivre ;
 - la playlist (ou le morceau) en cours apparaît dans « Reprendre » sur l'accueil du launcher : un clic la relance au bon morceau ;
 - le temps d'écoute compte pour les succès Ednid (« 100 h de musique »).
 
@@ -141,6 +142,8 @@ src/subsonic.js    client de l'API Subsonic (Navidrome)
 src/cache.js       cache des morceaux du serveur (taille max, hors ligne)
 src/uploader.js    envoi SFTP + compression Opus (ffmpeg)
 renderer/          interface (HTML/CSS/JS sans framework)
+renderer/live.js   salon temps réel entre amis (Supabase Realtime, sans dépendance)
+renderer/listen.js Écouter ensemble
 assets/icon.png    icône de la fenêtre
 assets/music/      musiques livrées avec le logiciel
 build/             icônes de l'exécutable et de l'installateur (icon.ico, icon.png, icon.svg)

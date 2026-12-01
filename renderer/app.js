@@ -1622,14 +1622,19 @@ document.addEventListener('keydown', e => {
 let ednidSeconds = 0;
 let ednidPresenceKey = '';
 // Ce que tes amis voient : « Écoute Shadow is the Light »
-function ednidPresence(t, playing) {
+function ednidPresence(t, playing, force) {
   if (!window.ednid) return;
-  const key = t && playing ? t.id : '';
-  if (key === ednidPresenceKey) return;
+  // Écouter ensemble (listen.js) : quand je partage, mes amis ont « Écouter avec »
+  const follow = typeof LST !== 'undefined' && LST.follow;
+  const key = t && playing ? t.id + (follow ? ':f' : '') : '';
+  if (key === ednidPresenceKey && !force) return;
   ednidPresenceKey = key;
   if (!key) return window.ednid.presence(null);
-  window.ednid.presence({ details: `Écoute ${t.title}`, state: t.artist || '', startedAt: Date.now() - Math.round((player.currentTime || 0) * 1000) });
+  const a = { details: `Écoute ${t.title}`, state: follow ? `Avec ${follow.name || 'un ami'}` : t.artist || '', startedAt: Date.now() - Math.round((player.currentTime || 0) * 1000) };
+  if (!follow && typeof listenSecret === 'function') a.join = { secret: listenSecret(), label: 'Écouter avec' };
+  window.ednid.presence(a);
 }
+function ednidPresenceRefresh() { ednidPresence(cur(), !player.paused, true); }
 // Carte « Reprendre » sur l'accueil du launcher : la playlist ou le morceau en cours
 function ednidResume(t) {
   if (!window.ednid || !t) return;
@@ -1698,4 +1703,7 @@ function render() {
     const tok = await window.ednid.takeResume();
     if (tok) ednidOpen(tok);
   }
+  // Bibliothèque prête : « Écouter avec » (listen.js) peut chercher les morceaux
+  S.ready = true;
+  window.dispatchEvent(new Event('spoton-ready'));
 })();
