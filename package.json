@@ -1,7 +1,7 @@
 {
   "name": "ednid-music",
   "productName": "Spot-On",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Lecteur de musique façon Spotify : fichiers locaux ou serveur Navidrome, pochettes, clips, tops d'écoute, playlists partageables et synchronisées, import Spotify.",
   "main": "main.js",
   "author": "Ednid Factory",

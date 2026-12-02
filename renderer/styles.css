@@ -154,7 +154,9 @@ input, select { font: inherit; color: var(--text); }
 .side-title-row span { display: flex; gap: 2px; }
 .icon-btn.tiny { width: 26px; height: 26px; }
 .icon-btn.tiny .ico { width: 15px; height: 15px; }
-.side-playlists { min-height: 0; }
+/* la liste ne se rétrécit plus par-dessus « Ajouter des musiques » : elle défile, et la barre aussi si besoin */
+.side-playlists { flex-shrink: 0; }
+.side-playlists .pl-list { max-height: 34vh; overflow-y: auto; }
 .pl-list { display: flex; flex-direction: column; gap: 2px; }
 .pl-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; text-align: left; width: 100%; transition: background .15s; }
 .pl-item:hover { background: var(--panel-2); }
