@@ -513,6 +513,7 @@ function credit(d) {
   day[id] = (day[id] || 0) + d;
   session.sec += d;
   ednidSeconds += d;
+  ednidByTrack[id] = (ednidByTrack[id] || 0) + d; // morceaux les plus écoutés (Ednid Wrapped)
   // comme Spotify : une écoute compte après 30 s (ou la moitié d'un morceau très court)
   const t = byId(id);
   const need = Math.min(30, ((t && t.duration) || 60) * 0.5);
@@ -524,8 +525,21 @@ function credit(d) {
   }
 }
 function flushStats() {
-  // temps d'écoute pour les succès Ednid (« 100 h de musique »)
-  if (ednidSeconds >= 1 && window.ednid) { window.ednid.stat('music_seconds', Math.round(ednidSeconds)); ednidSeconds = 0; }
+  // temps d'écoute pour les succès Ednid (« 100 h de musique »), les défis de la saison
+  // et le récap Ednid Wrapped (chaque morceau envoyé avec son titre pour le top de l'année)
+  if (ednidSeconds >= 1 && window.ednid) {
+    let rest = ednidSeconds;
+    for (const [tid, sec] of Object.entries(ednidByTrack)) {
+      const t = byId(tid);
+      const n = Math.round(sec);
+      if (!t || n < 1) continue;
+      window.ednid.stat('music_seconds', n, `${t.title} — ${t.artist}`);
+      rest -= n;
+    }
+    if (Math.round(rest) >= 1) window.ednid.stat('music_seconds', Math.round(rest));
+    ednidSeconds = 0;
+    ednidByTrack = {};
+  }
   const entries = Object.values(pending).filter(e => e.seconds > 0 || e.plays > 0);
   pending = {};
   if (entries.length) api.addStats(dateKey(), entries);
@@ -1620,6 +1634,7 @@ document.addEventListener('keydown', e => {
 /* ================================ Rendu ================================ */
 /* ===================== Launcher Ednid Factory (ednid-ui.js) ===================== */
 let ednidSeconds = 0;
+let ednidByTrack = {}; // id du morceau -> secondes écoutées depuis le dernier envoi
 let ednidPresenceKey = '';
 // Ce que tes amis voient : « Écoute Shadow is the Light »
 function ednidPresence(t, playing, force) {

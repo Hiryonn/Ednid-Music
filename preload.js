@@ -9,7 +9,7 @@ contextBridge.exposeInMainWorld('ednid', {
   account: () => call('ednid:account'),
   presence: a => call('ednid:presence', a || null),
   resume: r => call('ednid:resume', r || null),
-  stat: (key, amount) => call('ednid:stat', key, amount),
+  stat: (key, amount, item) => call('ednid:stat', key, amount, item || null),
   takeResume: () => call('ednid:take-resume'),
   takeJoin: () => call('ednid:take-join'),
   on: (ch, cb) => {
