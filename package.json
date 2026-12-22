@@ -68,7 +68,8 @@
     },
     "mac": {
       "target": "dmg",
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "category": "public.app-category.music"
     },
     "linux": {
       "target": "AppImage",
@@ -80,7 +81,8 @@
     "asarUnpack": [
       "node_modules/ffmpeg-static/**"
     ],
-    "npmRebuild": false
+    "npmRebuild": false,
+    "beforePack": "build/avant-paquet.js"
   },
   "dependencies": {
     "ffmpeg-static": "^5.2.0",

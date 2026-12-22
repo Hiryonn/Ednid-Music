@@ -966,8 +966,7 @@ app.whenReady().then(async () => {
   registerIpc();
   ednid = ednidLink.bindElectron({ ipcMain, getWindow: () => win, nativeImage });
   createWindow();
-  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
 app.on('before-quit', () => { flushAll(); if (CACHE) CACHE.saveNow(); });
-app.on('window-all-closed', () => { flushAll(); if (process.platform !== 'darwin') app.quit(); });
+app.on('window-all-closed', () => { flushAll(); app.quit(); }); // une seule fenêtre : on quitte aussi sur Mac
