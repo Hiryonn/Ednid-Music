@@ -1,0 +1,19 @@
+{
+  "package": "com.ednidfactory.spoton",
+  "nom": "Spot-On",
+  "fond": "#121212",
+  "barre": "body",
+  "icone": "android/icone.png",
+  "adresses": [
+    "media"
+  ],
+  "service": "lecture",
+  "http": true,
+  "remplace": {
+    "ssh2": "absent.js",
+    "ffmpeg-static": "absent.js"
+  },
+  "textes": {
+    "Dans la bibliothèque, fais un clic droit sur un morceau → <b>Ajouter à une playlist</b>,<br>ou glisse-le directement sur la playlist dans la barre de gauche.": "Dans la bibliothèque, touche les trois points d’un morceau, puis <b>Ajouter à une playlist</b>."
+  }
+}

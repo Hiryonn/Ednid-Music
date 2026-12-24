@@ -1,0 +1,133 @@
+/* Spot-On sur téléphone */
+@media (max-width: 760px) {
+  #app { display: flex; flex-direction: column; gap: 0; padding: 0; }
+  .main { flex: 1; min-height: 0; border-radius: 0; background: var(--bg); }
+
+  /* Onglets, sous le lecteur */
+  .m-tabs { flex: none; display: flex; height: 58px; background: var(--panel); border-top: 1px solid var(--line); }
+  .m-tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0; font-size: 11px; font-weight: 600; color: var(--muted); }
+  .m-tabs button.on { color: var(--accent); }
+  .m-tabs svg { width: 23px; height: 23px; }
+
+  /* La barre latérale devient deux pages : Playlists et Ajouter */
+  .sidebar { display: none; position: absolute; inset: 0; z-index: 8; border-radius: 0; background: var(--bg); padding: 18px 12px; gap: 12px; }
+  body.m-playlists .sidebar, body.m-ajouter .sidebar { display: flex; }
+  .sidebar .brand, .sidebar .nav { display: none; }
+  body.m-playlists .side-section:not(.side-playlists), body.m-playlists .side-card, body.m-playlists .ednid-account, body.m-ajouter .side-playlists { display: none; }
+  .side-title { font-size: 24px; font-weight: 800; letter-spacing: -.3px; text-transform: none; color: var(--text); padding-bottom: 12px; }
+  .side-playlists { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .side-playlists .pl-list { max-height: none; flex: 1; }
+  .icon-btn.tiny { width: 42px; height: 42px; }
+  .icon-btn.tiny .ico { width: 21px; height: 21px; }
+  .pl-item { padding: 8px; gap: 14px; }
+  .pl-item .cover.xs { width: 54px; height: 54px; }
+  .pl-name { font-size: 15.5px; }
+  .side-btn { padding: 15px 14px; background: var(--panel-2); color: var(--text); margin-bottom: 8px; border-radius: 12px; font-size: 15px; }
+  .side-hint { display: none; }
+  .side-card { margin-top: 0; }
+  .ednid-account { margin: 0 0 4px; order: -1; }
+
+  .page { padding: 0 14px 30px; }
+  .hero { margin: 0 -14px; padding: 22px 14px 12px; gap: 14px; }
+  .hero h1 { font-size: 28px; }
+  .hero > div:last-child { min-width: 0; }
+  .hero .cover.lg { width: 104px; height: 104px; font-size: 34px; }
+  .pl-title { white-space: normal; }
+  .toolbar { flex-wrap: wrap; gap: 10px; padding: 10px 0; background: var(--bg); }
+  .toolbar .spacer { display: none; }
+  .toolbar .search { order: -1; flex: 1 1 100%; width: auto; height: 44px; min-width: 0; }
+  .search input { min-width: 0; font-size: 16px; }
+  .select { min-width: 0; flex: 1 1 100px; height: 42px; font-size: 15px; }
+  .icon-btn { width: 42px; height: 42px; flex: none; }
+
+  /* Liste : pochette, titre, durée, menu */
+  .tracks { display: block; }
+  .tracks thead { display: none; }
+  .tracks tbody { display: block; }
+  .tracks tr.row { display: flex; align-items: center; min-height: 60px; border-radius: 8px; }
+  .tracks tr.row td { padding: 6px 0; }
+  .tracks tr.row td:nth-child(2) { flex: 1; min-width: 0; }
+  .tracks td.col-n, .tracks td:nth-child(3), .tracks td:nth-child(4) { display: none; }
+  .tracks td.col-num { width: auto; padding: 0 2px 0 10px; font-size: 12.5px; }
+  .tracks td.col-more { width: 42px; }
+  .tracks tr.row:active { background: var(--panel-2); }
+  .row .more { opacity: 1; }
+  .cover.missing { cursor: default; padding: 0; gap: 0; grid-template-columns: none; }
+  .cover.missing::after { display: none; }
+  .tracks tr.row:hover td { background: none; }
+  .empty { padding: 50px 6px; }
+  .empty .actions { flex-direction: column; align-items: stretch; }
+  .empty .btn { justify-content: center; height: 46px; }
+
+  /* Tops */
+  .chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -14px; padding: 0 14px; }
+  .chip { flex: none; height: 36px; }
+  .kpis { grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 18px; }
+  .kpi { padding: 13px 14px; }
+  .kpi .v { font-size: 22px; }
+  .artists { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+  .artist-card { padding: 9px; }
+  .top-row { grid-template-columns: 30px minmax(0, 1fr) auto; gap: 8px; padding: 6px 0; }
+  .top-row .meter { display: none; }
+  .section-title { font-size: 19px; flex-wrap: wrap; gap: 2px 10px; }
+
+  /* Petit lecteur */
+  .playerbar { flex: none; display: flex; align-items: center; gap: 10px; height: 64px; padding: 0 8px; background: var(--panel-2); }
+  .playerbar .now { flex: 1; gap: 11px; }
+  .playerbar .now-cover .cover, .now-cover:empty { width: 46px; height: 46px; }
+  .playerbar .transport { flex-direction: row; gap: 0; }
+  .playerbar .controls { gap: 2px; }
+  .playerbar:not(.m-grand) :is(#btnShuffle, #btnRepeat, #btnPrev, .extras) { display: none; }
+  .play-btn { width: 42px; height: 42px; }
+  /* Avancement : un simple trait en haut du petit lecteur */
+  .playerbar:not(.m-grand) .progress { position: absolute; inset: 0 0 auto 0; height: 2px; pointer-events: none; }
+  .playerbar:not(.m-grand) .progress > span { display: none; }
+  .playerbar:not(.m-grand) .bar { height: 2px; }
+  .playerbar:not(.m-grand) .bar::before, .playerbar:not(.m-grand) .bar-fill { top: 0; height: 2px; border-radius: 0; }
+  .playerbar:not(.m-grand) .bar-knob { display: none; }
+  .playerbar:not(.m-grand) .bar-fill { background: var(--accent); }
+  .m-fermer { display: none; }
+
+  /* Grand lecteur */
+  .playerbar.m-grand { position: fixed; inset: 0; z-index: 40; height: auto; flex-direction: column; justify-content: center; gap: 26px; padding: 60px 26px 30px; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 30%, var(--bg)), var(--bg) 60%); animation: m-monte .2s ease-out; }
+  @keyframes m-monte { from { transform: translateY(40px); opacity: 0; } }
+  .m-grand .m-fermer { display: grid; place-items: center; position: absolute; top: 10px; left: 10px; width: 46px; height: 46px; padding: 0; }
+  .m-fermer svg { width: 28px; height: 28px; }
+  .m-grand .now { flex: 0 1 auto; flex-direction: column; align-items: stretch; width: 100%; gap: 22px; }
+  .playerbar.m-grand .now-cover .cover, .m-grand .now-cover:empty { width: min(100%, 44vh); height: auto; aspect-ratio: 1; margin: 0 auto; border-radius: 14px; font-size: 90px; box-shadow: 0 20px 50px rgba(0, 0, 0, .45); }
+  .m-grand .now-title { font-size: 22px; }
+  .m-grand .now-artist { font-size: 15px; margin-top: 3px; }
+  .m-grand .transport { flex-direction: column-reverse; width: 100%; gap: 22px; }
+  .m-grand .controls { width: 100%; justify-content: space-between; }
+  .m-grand .controls .icon-btn { width: 52px; height: 52px; }
+  .m-grand .controls .ico { width: 26px; height: 26px; }
+  .m-grand .controls .small .ico { width: 21px; height: 21px; }
+  .m-grand .play-btn { width: 68px; height: 68px; }
+  .m-grand .progress { display: grid; grid-template-columns: 1fr 1fr; gap: 0; font-size: 12.5px; }
+  .m-grand .progress .bar { grid-area: 1 / 1 / 2 / 3; height: 34px; touch-action: none; }
+  .m-grand .progress .bar::before, .m-grand .progress .bar-fill { top: 14px; height: 5px; }
+  .m-grand .progress .bar-knob { opacity: 1; top: 9px; width: 16px; height: 16px; margin-left: -8px; }
+  .m-grand .progress > span { text-align: left; }
+  .m-grand .progress > span:last-child { text-align: right; width: auto; }
+  .m-grand .extras { justify-content: center; }
+  .m-grand .pill-btn { height: 40px; padding: 0 20px; font-size: 14px; }
+  .m-grand .pill-btn:disabled { display: none; }
+  /* Le volume se règle avec les touches du téléphone */
+  #btnMute, .bar.vol { display: none; }
+  .m-grand .listen-badge { bottom: auto; top: 16px; max-width: calc(100vw - 130px); }
+  .listen-badge { max-width: calc(100vw - 20px); }
+
+  .clip-view { position: fixed; z-index: 45; }
+
+  .ctx { left: 0 !important; right: 0; top: auto !important; bottom: 0; padding: 10px 6px 14px; border-radius: 16px 16px 0 0; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .5); max-height: 80%; overflow-y: auto; }
+  .ctx button { padding: 14px 16px; font-size: 15.5px; }
+  .ctx .ico { width: 19px; height: 19px; }
+  .modal, .modal.wide { width: calc(100vw - 24px); max-height: calc(100% - 24px); padding: 18px; }
+  .modal .foot { flex-wrap: wrap; }
+  .modal .foot .btn { flex: 1 1 auto; justify-content: center; }
+  .grid2, .export-choices { grid-template-columns: minmax(0, 1fr); }
+  .field input[type=text], .field input[type=password] { font-size: 16px; min-width: 0; }
+  /* L'envoi de fichiers vers le serveur se fait depuis le PC */
+  #svUpload, #sfTest, .srv-title:has(+ .grid2 #sfHost), .grid2:has(#sfHost), .field:has(> #sfDir) { display: none; }
+  .toast { bottom: 136px; width: max-content; max-width: calc(100vw - 32px); text-align: center; }
+}
